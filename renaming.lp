@@ -92,6 +92,9 @@ builtin "hol_not_def" ≔ ¬_def;
 // names of Mathlib's root namespace, which the theorems importing the
 // instance would find ambiguous with the fields of HOLTheory
 builtin "hol_real" ≔ Real;
+// (not hol_dist, which is the readable form of the theorem thm_dist)
+builtin "num_dist" ≔ dist;
+builtin "num_dist_def" ≔ dist_def;
 
 builtin "dotdot" ≔ …;
 builtin "dotdot_def" ≔ …_def;

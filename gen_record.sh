@@ -42,16 +42,20 @@ fields=$(sed -E '
     /^(import |set_option|open |namespace |end |@\[|axiom thm_)/d
     s/^(axiom|noncomputable def|nonrec theorem) //
     s/ := .*//
-    /^ne_/ { s/^/  [/; s/$/]/; b }
     s/^/  /
 ' "$export")
-neNames=$(sed -E -n 's/^  \[(ne_[^[:space:]]*).*/HOLTheory.\1/p' <<< "$fields" | paste -sd' ')
+
+if grep -q 'Nonempty ' <<< "$fields"
+then
+    echo "error: $export has [Nonempty _] arguments: use a version of lambdapi that maps Set to NonemptyType" >&2
+    exit 1
+fi
 
 # Fixed beginning of the record:
 cat > "$record" <<'__EOF__'
 /- Record fully parametrizing the translation from Lambdapi (lp) to Lean.
    Every HOL-Light type, constant and definition of the standard
-   library is a field. -/
+   library is a field. HOL-Light types are elements of NonemptyType. -/
 
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
@@ -60,13 +64,30 @@ set_option linter.unusedVariables false
 
 namespace HOLTheory
 
-instance {A B : Type} [h : Nonempty B] : Nonempty (A -> B) := Nonempty.intro (fun _ => Classical.choice h)
+universe u
+
+-- use a NonemptyType as a type, and a nonempty type as a NonemptyType
+instance : CoeSort NonemptyType.{u} (Type u) := ⟨NonemptyType.type⟩
+
+instance (A : NonemptyType.{u}) : Nonempty A.type := A.property
+
+instance {A B : Type u} [h : Nonempty B] : Nonempty (A -> B) := ⟨fun _ => Classical.choice h⟩
+
+instance {A : Type u} [h : Nonempty A] : CoeDep (Type u) A NonemptyType.{u} := ⟨⟨A, h⟩⟩
+
+-- infer implicit NonemptyType arguments: the types occurring in the fields are either the carrier
+-- of a NonemptyType, Prop or a function type
+unif_hint Prop_hint (A : NonemptyType.{0}) where
+  A ≟ ⟨Prop, ⟨True⟩⟩ ⊢ NonemptyType.type A ≟ Prop
+
+unif_hint fun_hint (A : NonemptyType.{0}) (B C : Type) [h : Nonempty (B -> C)] where
+  A ≟ ⟨B -> C, h⟩ ⊢ NonemptyType.type A ≟ (B -> C)
 
 def imp (p q : Prop) : Prop := p -> q
 
-def FORALL {A : Type} [Nonempty A] (P : A -> Prop) : Prop := ∀ x : A, P x
+def FORALL {A : NonemptyType.{0}} (P : A -> Prop) : Prop := ∀ x : A, P x
 
-noncomputable def el {A : Type} [h : Nonempty A] : A := Classical.choice h
+noncomputable def el {A : NonemptyType.{0}} : A := Classical.choice A.property
 
 end HOLTheory
 
@@ -75,9 +96,4 @@ open HOLTheory
 class HOLTheory where
 __EOF__
 
-cat >> "$record" <<__EOF__
-$fields
-
--- make the Nonempty witnesses usable by instance search
-attribute [instance] $neNames
-__EOF__
+printf '%s\n' "$fields" >> "$record"

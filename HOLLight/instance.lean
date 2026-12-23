@@ -9,7 +9,7 @@ set_option linter.unusedVariables false
 open Classical in
 noncomputable instance HolTheoryInst : HOLTheory where
   hol_eq := Eq
-  epsilon := Classical.epsilon
+  epsilon := epp
   fun_ext := fun h => funext h
   prop_ext := fun h1 h2 => propext ⟨h1, h2⟩
   REFL := Eq.refl
@@ -29,50 +29,30 @@ noncomputable instance HolTheoryInst : HOLTheory where
   hand_elim_left := fun h => And.left h
   hand_elim_right := fun h => And.right h
   hexists_intro := fun _ t h => Exists.intro t h
-  hexists_elim := fun {a} [Nonempty a] {_} h1 {_} h2 => Exists.elim h1 h2
+  hexists_elim := fun {_ _} h1 {_} h2 => Exists.elim h1 h2
   hor_intro_left := fun hp _ => Or.inl hp
   hor_intro_right := fun _ {_} hq => Or.inr hq
   hor_elim := fun {_ _} h {_} h1 h2 => Or.elim h h1 h2
   unit := Unit
-  ne_unit := inferInstance
-  prod := fun A B _ _ => A × B
-  ne_prod := fun _ _ _ _ => inferInstance
+  prod := fun A B => A × B
   ind := Nat
-  ne_ind := inferInstance
   num := Nat
-  ne_num := inferInstance
-  recspace := recspace
-  ne_recspace := fun _ _ => inferInstance
-  SUM := fun A B _ _ => A ⊕ B
-  ne_SUM := fun _ _ _ _ => inferInstance
-  option := fun A _ => Option A
-  ne_option := fun _ _ => ⟨none⟩
-  list := fun A _ => List A
-  ne_list := fun _ _ => ⟨[]⟩
+  recspace := fun A => recspace A
+  SUM := fun A B => A ⊕ B
+  option := fun A => Option A
+  list := fun A => List A
   char := CHAR
-  ne_char := inferInstance
   nadd := nadd
-  ne_nadd := inferInstance
   hreal := hreal
-  ne_hreal := inferInstance
   hol_real := ℝ
-  ne_hol_real := inferInstance
   int := ℤ
-  ne_int := inferInstance
-  finite_image := finite_image
-  ne_finite_image := fun _ _ => inferInstance
-  cart := cart
-  ne_cart := fun _ _ _ _ => inferInstance
-  finite_sum := finite_sum
-  ne_finite_sum := fun _ _ _ _ => inferInstance
-  finite_diff := finite_diff
-  ne_finite_diff := fun _ _ _ _ => inferInstance
-  finite_prod := finite_prod
-  ne_finite_prod := fun _ _ _ _ => inferInstance
-  tybit0 := tybit0
-  ne_tybit0 := fun _ _ => inferInstance
-  tybit1 := tybit1
-  ne_tybit1 := fun _ _ => inferInstance
+  finite_image := fun A => finite_image A
+  cart := fun A B => cart A B
+  finite_sum := fun A B => finite_sum A B
+  finite_diff := fun A B => finite_diff A B
+  finite_prod := fun A B => finite_prod A B
+  tybit0 := fun A => tybit0 A
+  tybit1 := fun A => tybit1 A
   htrue_def := True_def
   hand_def := and_def
   himpl_def := imp_def
@@ -100,7 +80,7 @@ noncomputable instance HolTheoryInst : HOLTheory where
   LET_def := LET_def
   LET_END := id
   LET_END_def := LET_END_def
-  GABS := Classical.epsilon
+  GABS := epp
   GABS_def := GABS_def
   GEQ := Eq
   GEQ_def := GEQ_def
@@ -184,7 +164,7 @@ noncomputable instance HolTheoryInst : HOLTheory where
   DIV_def := DIV_def
   MOD := (· % ·)
   MOD_def := MOD_def
-  minimal := fun P => Classical.epsilon (fun n : Nat => P n ∧ ∀ m : Nat, m < n → ¬ P m)
+  minimal := fun P => epp (fun n : Nat => P n ∧ ∀ m : Nat, m < n → ¬ P m)
   minimal_def := rfl
   WF := WellFounded
   WF_def := WF_def
@@ -300,12 +280,12 @@ noncomputable instance HolTheoryInst : HOLTheory where
   list_of_seq_def := list_of_seq_def
   _mk_char := _mk_char
   _dest_char := _dest_char
-  _22943 := (fun a0 : Prop => fun a1 : Prop => fun a2 : Prop => fun a3 : Prop => fun a4 : Prop => fun a5 : Prop => fun a6 : Prop => fun a7 : Prop => _mk_char ((fun a0' : Prop => fun a1' : Prop => fun a2' : Prop => fun a3' : Prop => fun a4' : Prop => fun a5' : Prop => fun a6' : Prop => fun a7' : Prop => @CONSTR (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) _ (NUMERAL Nat.zero) (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))) _ _ a0' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))) _ _ a1' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))) _ _ a2' (@prod_mk Prop (prod Prop (prod Prop (prod Prop Prop))) _ _ a3' (@prod_mk Prop (prod Prop (prod Prop Prop)) _ _ a4' (@prod_mk Prop (prod Prop Prop) _ _ a5' (@prod_mk Prop Prop _ _ a6' a7'))))))) (fun n : Nat => @BOTTOM (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) _)) a0 a1 a2 a3 a4 a5 a6 a7))
+  _22943 := (fun a0 : Prop => fun a1 : Prop => fun a2 : Prop => fun a3 : Prop => fun a4 : Prop => fun a5 : Prop => fun a6 : Prop => fun a7 : Prop => _mk_char ((fun a0' : Prop => fun a1' : Prop => fun a2' : Prop => fun a3' : Prop => fun a4' : Prop => fun a5' : Prop => fun a6' : Prop => fun a7' : Prop => @CONSTR (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) (NUMERAL Nat.zero) (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))) a0' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))) a1' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))) a2' (@prod_mk Prop (prod Prop (prod Prop (prod Prop Prop))) a3' (@prod_mk Prop (prod Prop (prod Prop Prop)) a4' (@prod_mk Prop (prod Prop Prop) a5' (@prod_mk Prop Prop a6' a7'))))))) (fun n : Nat => @BOTTOM (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))))) a0 a1 a2 a3 a4 a5 a6 a7))
   _22943_def := rfl
-  ASCII := (fun a0 : Prop => fun a1 : Prop => fun a2 : Prop => fun a3 : Prop => fun a4 : Prop => fun a5 : Prop => fun a6 : Prop => fun a7 : Prop => _mk_char ((fun a0' : Prop => fun a1' : Prop => fun a2' : Prop => fun a3' : Prop => fun a4' : Prop => fun a5' : Prop => fun a6' : Prop => fun a7' : Prop => @CONSTR (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) _ (NUMERAL Nat.zero) (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))) _ _ a0' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))) _ _ a1' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))) _ _ a2' (@prod_mk Prop (prod Prop (prod Prop (prod Prop Prop))) _ _ a3' (@prod_mk Prop (prod Prop (prod Prop Prop)) _ _ a4' (@prod_mk Prop (prod Prop Prop) _ _ a5' (@prod_mk Prop Prop _ _ a6' a7'))))))) (fun n : Nat => @BOTTOM (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) _)) a0 a1 a2 a3 a4 a5 a6 a7))
+  ASCII := (fun a0 : Prop => fun a1 : Prop => fun a2 : Prop => fun a3 : Prop => fun a4 : Prop => fun a5 : Prop => fun a6 : Prop => fun a7 : Prop => _mk_char ((fun a0' : Prop => fun a1' : Prop => fun a2' : Prop => fun a3' : Prop => fun a4' : Prop => fun a5' : Prop => fun a6' : Prop => fun a7' : Prop => @CONSTR (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) (NUMERAL Nat.zero) (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))) a0' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))) a1' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))) a2' (@prod_mk Prop (prod Prop (prod Prop (prod Prop Prop))) a3' (@prod_mk Prop (prod Prop (prod Prop Prop)) a4' (@prod_mk Prop (prod Prop Prop) a5' (@prod_mk Prop Prop a6' a7'))))))) (fun n : Nat => @BOTTOM (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))))) a0 a1 a2 a3 a4 a5 a6 a7))
   ASCII_def := rfl
-  dist := fun p => (p.1 - p.2) + (p.2 - p.1)
-  dist_def := DIST_def
+  num_dist := fun p => (p.1 - p.2) + (p.2 - p.1)
+  num_dist_def := DIST_def
   is_nadd := is_nadd
   is_nadd_def := is_nadd_def
   mk_nadd := mk_nadd
@@ -454,53 +434,53 @@ noncomputable instance HolTheoryInst : HOLTheory where
   prime_def := prime_def
   real_zpow := real_zpow
   real_zpow_def := real_zpow_def
-  IN := fun {A} _ a (S : Set A) => a ∈ S
+  IN := fun {A} a (S : Set A) => a ∈ S
   IN_def := IN_def
   GSPEC := setOf
   GSPEC_def := GSPEC_def
-  SETSPEC := fun {A} _ x P => {x' : A | P ∧ x = x'}
+  SETSPEC := fun {A} x P => {x' : A | P ∧ x = x'}
   SETSPEC_def := SETSPEC_def
-  EMPTY := fun {A} _ => (∅ : Set A)
+  EMPTY := fun {A} => (∅ : Set A)
   EMPTY_def := EMPTY_def
-  INSERT := fun {A} _ a (S : Set A) => (insert a S : Set A)
+  INSERT := fun {A} a (S : Set A) => (insert a S : Set A)
   INSERT_def := INSERT_def
   UNIV := Set.univ
   UNIV_def := UNIV_def
-  UNION := fun {A} _ => @Union.union (Set A) _
+  UNION := fun {A} => @Union.union (Set A) _
   UNION_def := UNION_def
   UNIONS := Set.sUnion
   UNIONS_def := UNIONS_def
-  INTER := fun {A} _ => @Inter.inter (Set A) _
+  INTER := fun {A} => @Inter.inter (Set A) _
   INTER_def := INTER_def
   INTERS := Set.sInter
   INTERS_def := INTERS_def
-  DIFF := fun {A} _ => @SDiff.sdiff (Set A) _
+  DIFF := fun {A} => @SDiff.sdiff (Set A) _
   DIFF_def := DIFF_def
-  DELETE := fun {A} _ (S : Set A) a => S \ ({a} : Set A)
+  DELETE := fun {A} (S : Set A) a => S \ ({a} : Set A)
   DELETE_def := DELETE_def
-  SUBSET := fun {A} _ => @HasSubset.Subset (Set A) _
+  SUBSET := fun {A} => @HasSubset.Subset (Set A) _
   SUBSET_def := SUBSET_def
-  PSUBSET := fun {A} _ => @HasSSubset.SSubset (Set A) _
+  PSUBSET := fun {A} => @HasSSubset.SSubset (Set A) _
   PSUBSET_def := PSUBSET_def
-  DISJOINT := fun {A} _ => @Disjoint (Set A) _ _
+  DISJOINT := fun {A} => @Disjoint (Set A) _ _
   DISJOINT_def := DISJOINT_def
-  SING := fun {A} _ (S : Set A) => ∃ a, S = ({a} : Set A)
+  SING := fun {A} (S : Set A) => ∃ a, S = ({a} : Set A)
   SING_def := SING_def
   FINITE := Set.Finite
   FINITE_def := FINITE_def
-  INFINITE := fun {A} _ (S : Set A) => ¬ S.Finite
+  INFINITE := fun {A} (S : Set A) => ¬ S.Finite
   INFINITE_def := INFINITE_def
   IMAGE := Set.image
   IMAGE_def := IMAGE_def
-  INJ := fun {A B} _ _ f (S : Set A) (U : Set B) => f '' S ⊆ U ∧ Set.InjOn f S
+  INJ := fun {A B} f (S : Set A) (U : Set B) => f '' S ⊆ U ∧ Set.InjOn f S
   INJ_def := INJ_def
-  SURJ := fun {A B} _ _ f (S : Set A) (U : Set B) => f '' S ⊆ U ∧ Set.SurjOn f S U
+  SURJ := fun {A B} f (S : Set A) (U : Set B) => f '' S ⊆ U ∧ Set.SurjOn f S U
   SURJ_def := SURJ_def
-  BIJ := fun {A B} _ _ f (S : Set A) (U : Set B) => f '' S ⊆ U ∧ Set.BijOn f S U
+  BIJ := fun {A B} f (S : Set A) (U : Set B) => f '' S ⊆ U ∧ Set.BijOn f S U
   BIJ_def := BIJ_def
-  CHOICE := Classical.epsilon
+  CHOICE := epp
   CHOICE_def := CHOICE_def
-  REST := fun {A} _ (S : Set A) => S \ ({Classical.epsilon S} : Set A)
+  REST := fun {A} (S : Set A) => S \ ({epp S} : Set A)
   REST_def := REST_def
   FINREC := FINREC
   FINREC_def := FINREC_def
@@ -508,7 +488,7 @@ noncomputable instance HolTheoryInst : HOLTheory where
   ITSET_def := ITSET_def
   CARD := CARD
   CARD_def := CARD_def
-  HAS_SIZE := fun {A} _ (s : Set A) n => s.Finite ∧ s.ncard = n
+  HAS_SIZE := fun {A} (s : Set A) n => s.Finite ∧ s.ncard = n
   HAS_SIZE_def := HAS_SIZE_def
   CROSS := Set.prod
   CROSS_def := CROSS_def
@@ -522,17 +502,17 @@ noncomputable instance HolTheoryInst : HOLTheory where
   cartesian_product_def := cartesian_product_def
   product_map := product_map
   product_map_def := product_map_def
-  disjoint_union := fun {A K} _ _ (S : Set K) (F : K → A → Prop) => {(i, x) | S i ∧ F i x}
+  disjoint_union := fun {A K} (S : Set K) (F : K → A → Prop) => {(i, x) | S i ∧ F i x}
   disjoint_union_def := disjoint_union_def
-  set_of_list := fun {A} _ L => {x | x ∈ L}
+  set_of_list := fun {A} L => {x | x ∈ L}
   set_of_list_def := set_of_list_def
   list_of_set := list_of_set
   list_of_set_def := list_of_set_def
-  pairwise := fun {A} _ R (S : Set A) => ∀ x y, (x ∈ S ∧ y ∈ S ∧ ¬ x = y) → R x y
+  pairwise := fun {A} R (S : Set A) => ∀ x y, (x ∈ S ∧ y ∈ S ∧ ¬ x = y) → R x y
   pairwise_def := pairwise_def
-  UNION_OF := fun {A} _ (P : Set (Set (Set A))) (Q : Set (Set A)) => {s | ∃ u ∈ P, u ⊆ Q ∧ ⋃₀ u = s}
+  UNION_OF := fun {A} (P : Set (Set (Set A))) (Q : Set (Set A)) => {s | ∃ u ∈ P, u ⊆ Q ∧ ⋃₀ u = s}
   UNION_OF_def := UNION_OF_def
-  INTERSECTION_OF := fun {A} _ (P : Set (Set (Set A))) (Q : Set (Set A)) => {s | ∃ u ∈ P, u ⊆ Q ∧ ⋂₀ u = s}
+  INTERSECTION_OF := fun {A} (P : Set (Set (Set A))) (Q : Set (Set A)) => {s | ∃ u ∈ P, u ⊆ Q ∧ ⋂₀ u = s}
   INTERSECTION_OF_def := INTERSECTION_OF_def
   ARBITRARY := fun _ => True
   ARBITRARY_def := ARBITRARY_def
@@ -568,21 +548,21 @@ noncomputable instance HolTheoryInst : HOLTheory where
   iterate_def := iterate_def
   iterato := iterato
   iterato_def := iterato_def
-  nproduct := fun {A} _ (s : Set A) f => ∏ᶠ i ∈ s, f i
+  nproduct := fun {A} (s : Set A) f => ∏ᶠ i ∈ s, f i
   nproduct_def := nproduct_def
-  iproduct := fun {A} _ (s : Set A) f => ∏ᶠ i ∈ s, f i
+  iproduct := fun {A} (s : Set A) f => ∏ᶠ i ∈ s, f i
   iproduct_def := iproduct_def
-  product := fun {A} _ (s : Set A) f => ∏ᶠ i ∈ s, f i
+  product := fun {A} (s : Set A) f => ∏ᶠ i ∈ s, f i
   product_def := product_def
-  isum := fun {A} _ (s : Set A) f => ∑ᶠ i ∈ s, f i
+  isum := fun {A} (s : Set A) f => ∑ᶠ i ∈ s, f i
   isum_def := isum_def
-  nsum := fun {A} _ (s : Set A) f => ∑ᶠ i ∈ s, f i
+  nsum := fun {A} (s : Set A) f => ∑ᶠ i ∈ s, f i
   nsum_def := nsum_def
-  sum := fun {A} _ (s : Set A) f => ∑ᶠ i ∈ s, f i
+  sum := fun {A} (s : Set A) f => ∑ᶠ i ∈ s, f i
   sum_def := sum_def
   polynomial_function := fun f => ∃ p : Polynomial ℝ, ∀ x : ℝ, f x = Polynomial.eval x p
   polynomial_function_def := polynomial_function_def
-  dimindex := fun {A} _ _ => if Finite A then Nat.card A else 1
+  dimindex := fun {A} _ => if Finite A then Nat.card A else 1
   dimindex_def := dimindex_def
   finite_index := finite_index
   dest_finite_image := dest_finite_image

@@ -7,7 +7,6 @@ import Mathlib.Algebra.EuclideanDomain.Int
 import Mathlib.RingTheory.EuclideanDomain
 import Mathlib.Data.Int.Lemmas
 import Mathlib.Algebra.Polynomial.Eval.Degree
-
 /-!
 # Alignments of the HOL-Light types and functions
 
@@ -16,7 +15,7 @@ functions of Lean and Mathlib.
 
 It the order of the HOL-Light definitions:
 
-- logic: connectives, the choice operator `Classical.epsilon`, the conditional,
+- logic: connectives, the choice operator `epp`, the conditional,
   and the generic alignments of types defined as subtypes or quotients,
   followed by the unit and product types.
 - meta: tactics used to prove alignments, and the attribute `hol_readable` that states the
@@ -42,6 +41,36 @@ noncomputable def el {α : Type*} [h : Nonempty α] : α := Nonempty.some h
 
 instance {A B : Type*} [h : Nonempty B] : Nonempty (A -> B) :=
  Nonempty.intro (fun _ => Nonempty.some h)
+
+/-!
+HOL-Light types are never empty. They are represented by the bundled types `NonemptyType`:
+the first two instances below let one use a `NonemptyType` as an ordinary (nonempty) type, the
+coercion turns an explicitly given nonempty type into a `NonemptyType`, and the unification
+hint lets Lean infer implicit `NonemptyType` arguments, e.g. `?α := ⟨ℕ, _⟩` from `?α.type =?= ℕ`.
+
+Known limitations of the hint:
+- it is tried on unfolded types, so for a type defined by a `def` whose body has no `Nonempty`
+  instance (e.g. `nadd`, `hreal`, `real`) the argument must be given: `@QUOTIENT nadd nadd_eq`;
+- for a variable `A : NonemptyType`, the failing problem `A.type =?= ℕ` is reported as "maximum
+  recursion depth has been reached" instead of a type mismatch, and may abort `simp`, `grind` or
+  the resolution of an ambiguous name. This is why the hint is `scoped`: it is only active in the
+  files opening `HOLLight_to_Real.alignment`.
+-/
+
+instance TcoeNeT : CoeSort NonemptyType.{u} (Type u) := ⟨NonemptyType.type⟩
+
+instance (α : NonemptyType.{u}) : Nonempty α.type := α.property
+
+instance NeTcoeT {α : Type u} [h : Nonempty α] : CoeDep (Type u) α NonemptyType.{u} := ⟨⟨α, h⟩⟩
+
+scoped unif_hint NonemptyType_hint (β : NonemptyType.{u}) (α : Type u) [h : Nonempty α] where
+  β ≟ ⟨α, h⟩ ⊢ NonemptyType.type β ≟ α
+
+/-- The choice operator of HOL-Light: `Classical.epsilon` on a `NonemptyType`. -/
+noncomputable def epp {α : NonemptyType} (P : α -> Prop) : α := Classical.epsilon P
+
+theorem epp_spec {α : NonemptyType} {P : α -> Prop} (h : ∃ x, P x) : P (epp P) :=
+  Classical.epsilon_spec h
 
 /-
 Currified versions of some connectives
@@ -138,11 +167,11 @@ theorem imp_def : Eq imp (fun p : Prop => fun q : Prop => Eq (And p q) p) := by
         rw [← h]
         exact fun a ↦ a.right
 
-def FORALL {α : Type*} [Nonempty α] (P : α -> Prop) := ∀ x : α, P x
+def FORALL {α : NonemptyType} (P : α -> Prop) := ∀ x : α, P x
 
-theorem FORALL_def : ∀ {α : Type*} [Nonempty α], (@FORALL α _) =
+theorem FORALL_def : ∀ {α : NonemptyType}, (@FORALL α) =
 (fun P : α -> Prop => Eq P (fun _ : α => True)) := by
-    intros α _
+    intros α
     funext P
     apply Eq.propIntro
     ·   intro h
@@ -156,12 +185,12 @@ theorem FORALL_def : ∀ {α : Type*} [Nonempty α], (@FORALL α _) =
         have hx := congrArg (fun f => f x) h ; simp only [eq_iff_iff, iff_true] at hx
         exact hx
 
-def EXISTS {α : Type*} [Nonempty α] (P : α -> Prop) := ∃ x : α, P x
-theorem EXISTS_exists : ∀ {α : Type*} [Nonempty α], (@EXISTS α _) = (@Exists α) := rfl
+def EXISTS {α : NonemptyType} (P : α -> Prop) := ∃ x : α, P x
+theorem EXISTS_exists : ∀ {α : NonemptyType}, (@EXISTS α) = (@Exists α) := rfl
 
-theorem exists_def : ∀ {α : Type*} [Nonempty α], (@Exists α) =
+theorem exists_def : ∀ {α : NonemptyType}, (@Exists α) =
 (fun P : α -> Prop => ∀ q : Prop, (∀ x : α, (P x) -> q) -> q) := by
-    intros α N
+    intros α
     funext P
     apply Eq.propIntro
     ·   intros h Q h1
@@ -199,10 +228,10 @@ theorem false_def : Eq False (∀ p : Prop, p) := by
 theorem not_def : Eq Not (fun p : Prop => p -> False) := by
     funext P ; apply Eq.propIntro <;> (intro h ; exact h)
 
-def EXISTSUNIQUE {α : Type*} [Nonempty α] (P : α -> Prop) := ExistsUnique P
+def EXISTSUNIQUE {α : NonemptyType} (P : α -> Prop) := ExistsUnique P
 
-theorem EXISTSUNIQUE_def : ∀ {α : Type*} [Nonempty α], Eq (@EXISTSUNIQUE α _) (fun P : α -> Prop => And (Exists P) (∀ x : α, ∀ y : α, (And (P x) (P y)) -> Eq x y)) := by
-    intros α _
+theorem EXISTSUNIQUE_def : ∀ {α : NonemptyType}, Eq (@EXISTSUNIQUE α) (fun P : α -> Prop => And (Exists P) (∀ x : α, ∀ y : α, (And (P x) (P y)) -> Eq x y)) := by
+    intros α
     funext P
     apply Eq.propIntro
     ·   intro h
@@ -226,51 +255,49 @@ theorem EXISTSUNIQUE_def : ∀ {α : Type*} [Nonempty α], Eq (@EXISTSUNIQUE α 
 # epsilon operator alignment
 -/
 
-theorem align_epsilon (α : Type*) [Nonempty α] (P : α -> Prop) (a : α) :
-P a -> (forall x, P a -> P x -> a = x) -> a = Classical.epsilon P := by
+theorem align_epsilon (α : NonemptyType) (P : α -> Prop) (a : α) :
+P a -> (forall x, P a -> P x -> a = x) -> a = epp P := by
     intros h1 h2
     apply h2
     ·   exact h1
-    ·   apply Classical.epsilon_spec_aux
+    ·   apply epp_spec
         exact Exists.intro a h1
 
-theorem partial_align_1 {U A B : Type*} [Nonempty B] {uv0 : U} {x : A} (Q : A -> Prop) (f : U -> A -> B) (P : (U -> A -> B) -> Prop) :
-P f -> (∀ x', Q x' -> f uv0 x' = Classical.epsilon P uv0 x') ->
+theorem partial_align_1 {U A : Type*} {B : NonemptyType} {uv0 : U} {x : A} (Q : A -> Prop) (f : U -> A -> B) (P : (U -> A -> B) -> Prop) :
+P f -> (∀ x', Q x' -> f uv0 x' = epp P uv0 x') ->
 (forall f' uv x', P f ->  P f' -> (forall x'', Q x'' -> f uv x'' = f' uv x'') ->
-f uv x' = f' uv x') -> f uv0 x = Classical.epsilon P uv0 x := by
+f uv x' = f' uv x') -> f uv0 x = epp P uv0 x := by
     intros Hf HQ Hunique
     apply Hunique <;> try assumption
-    apply Classical.epsilon_spec ; exact ⟨f, Hf⟩
+    apply epp_spec ; exact ⟨f, Hf⟩
 
-theorem partial_align_2 {U A B C : Type*} [Nonempty C] {uv0 : U} {x : B} {y : A}
-(Q : A -> Prop) (f : U -> B -> A -> C) (P : (U -> B -> A -> C) -> Prop) :
-P f -> (forall x' y', Q y' -> f uv0 x' y' = Classical.epsilon P uv0 x' y') ->
+theorem partial_align_2 {U A B : Type*} {C : NonemptyType} {uv0 : U} {x : B} {y : A} (Q : A -> Prop) (f : U -> B -> A -> C) (P : (U -> B -> A -> C) -> Prop) :
+P f -> (forall x' y', Q y' -> f uv0 x' y' = epp P uv0 x' y') ->
 (forall f' uv x' y', P f ->  P f' ->
 (forall x'' y'', Q y'' -> f uv x'' y'' = f' uv x'' y'') ->
-f uv x' y' = f' uv x' y') -> f uv0 x y = Classical.epsilon P uv0 x y := by
+f uv x' y' = f' uv x' y') -> f uv0 x y = epp P uv0 x y := by
     intros Hf HQ Hunique
     apply Hunique <;> try assumption
-    apply Classical.epsilon_spec ; exact ⟨f, Hf⟩
+    apply epp_spec ; exact ⟨f, Hf⟩
 
-theorem partial_align_3 {U A B C D : Type*} [Nonempty C] [Nonempty D] {uv0 : U} {x : B} {y : C} {z : A}
-(Q : A -> Prop) (f : U -> B -> C -> A -> D) (P : (U -> B -> C -> A -> D) -> Prop) :
-P f -> (forall x' y' z', Q z' -> f uv0 x' y' z' = Classical.epsilon P uv0 x' y' z') ->
+theorem partial_align_3 {U A B : Type*} {C D : NonemptyType} {uv0 : U} {x : B} {y : C} {z : A} (Q : A -> Prop) (f : U -> B -> C -> A -> D) (P : (U -> B -> C -> A -> D) -> Prop) :
+P f -> (forall x' y' z', Q z' -> f uv0 x' y' z' = epp P uv0 x' y' z') ->
 (forall f' uv x' y' z', P f ->  P f' ->
 (forall x'' y'' z'', Q z'' -> f uv x'' y'' z'' = f' uv x'' y'' z'') ->
-f uv x' y' z' = f' uv x' y' z') -> f uv0 x y z = Classical.epsilon P uv0 x y z := by
+f uv x' y' z' = f' uv x' y' z') -> f uv0 x y z = epp P uv0 x y z := by
     intros Hf HQ Hunique
     apply Hunique <;> try assumption
-    apply Classical.epsilon_spec ; exact ⟨f, Hf⟩
+    apply epp_spec ; exact ⟨f, Hf⟩
 
 /-!
 # COND aligning
 -/
 
 open Classical in @[simp]
-noncomputable def COND {α : Type*} [Nonempty α] (P : Prop) (x y : α) := if P then x else y
+noncomputable def COND {α : NonemptyType} (P : Prop) (x y : α) := if P then x else y
 
 open Classical in @[simp]
-theorem COND_def {α : Type*} [Nonempty α] : (@COND α _) =
+theorem COND_def {α : NonemptyType} : (@COND α) =
 (fun P : Prop => fun x : α => fun y : α => epsilon (fun z : α => And ((P = True) -> z = x) ((P = False) -> z = y) )) := by
     funext P x y
     unfold COND
@@ -283,12 +310,17 @@ theorem COND_def {α : Type*} [Nonempty α] : (@COND α _) =
         next h => simp_all only [forall_const]
 
 @[simp]
-theorem COND_True {α : Type*} [Nonempty α] (x y : α) : COND True x y = x := by
+theorem COND_True {α : NonemptyType} (x y : α) : COND True x y = x := by
   unfold COND ; simp
 
 @[simp]
-theorem COND_False {α : Type*} [Nonempty α] (x y : α) : COND False x y = y := by
+theorem COND_False {α : NonemptyType} (x y : α) : COND False x y = y := by
   unfold COND ; simp
+
+/-- On propositions, `COND` is `if then else` in `Prop` itself rather than in the carrier of the
+`NonemptyType` built from `Prop`, which tactics like `cases` and `simp` do not see as `Prop`. -/
+theorem COND_Prop (P x y : Prop) : @COND Prop P x y = @ite Prop P (Classical.propDecidable P) x y :=
+  rfl
 
 /-!
 # Subtype alignment
@@ -363,16 +395,14 @@ end Subtype
 
 section Quotient
 
-variable {α : Type*} (R : α → α → Prop)
+variable {α : NonemptyType} (R : α → α → Prop)
 
 def is_eq_class (A : α → Prop) := ∃ a : α, A = R a
 def class_of (a : α) := R a
 
 theorem is_eq_class_of (a : α) : is_eq_class R (class_of R a) := ⟨a, by rfl⟩
 
-variable [h : Nonempty α]
-
-theorem non_empty : is_eq_class R (class_of R h.some) := ⟨h.some, by rfl⟩
+theorem non_empty : is_eq_class R (class_of R el) := ⟨el, by rfl⟩
 
 /--
 the QUOTIENT type is represented as the subtype of sets of elements in α that
@@ -393,7 +423,7 @@ theorem dest_mk_quotient : ∀ A : α → Prop,
   is_eq_class R A = (dest_quotient R (mk_quotient R A) = A) :=
   dest_mk (non_empty R)
 
-noncomputable def elt_of : QUOTIENT R → α := fun q => Classical.epsilon (dest_quotient R q)
+noncomputable def elt_of : QUOTIENT R → α := fun q => epp (dest_quotient R q)
 
 variable {Rrefl : ∀ a, R a a}
          {Rsymm : ∀ a b, R a b = R b a}
@@ -401,13 +431,13 @@ variable {Rrefl : ∀ a, R a a}
 
 include Rrefl
 
-theorem eq_elt_of a : R a (Classical.epsilon (R a)) := by
-  apply Classical.epsilon_spec
+theorem eq_elt_of a : R a (epp (R a)) := by
+  apply epp_spec
   exact ⟨a, Rrefl a⟩
 
 theorem dest_quotient_elt_of q : dest_quotient R q (elt_of R q) := by
   unfold elt_of dest_quotient dest ; obtain ⟨a, ⟨b, A⟩⟩ := q ; simp only
-  subst A ; apply Classical.epsilon_spec ; exact ⟨b, Rrefl b⟩
+  subst A ; apply epp_spec ; exact ⟨b, Rrefl b⟩
 
 include Rsymm Rtrans
 
@@ -426,22 +456,22 @@ theorem eq_class_intro_elt (q1 q2 : QUOTIENT R) : R (elt_of R q1) (elt_of R q2) 
   subst q1 q2
   funext c
   apply Eq.propIntro <;> intro h_p <;> unfold elt_of dest_quotient dest at h <;> simp only at h
-  · apply Rtrans b (Classical.epsilon (R b)) _
+  · apply Rtrans b (epp (R b)) _
     · apply eq_elt_of ; apply Rrefl
     apply Rtrans _ a c ;
-    · apply Rtrans _ (Classical.epsilon (R a)) a ;
+    · apply Rtrans _ (epp (R a)) a ;
       · rw[Rsymm]; exact h
       · rw[Rsymm] ; apply eq_elt_of ; exact Rrefl ;
     exact h_p
-  · apply Rtrans a (Classical.epsilon (R a)) _
+  · apply Rtrans a (epp (R a)) _
     · apply eq_elt_of ; apply Rrefl
     apply Rtrans _ b c ;
-    · apply Rtrans _ (Classical.epsilon (R b)) b ;
+    · apply Rtrans _ (epp (R b)) b ;
       · exact h
       · rw[Rsymm] ; apply eq_elt_of ; exact Rrefl ;
     exact h_p
 
-omit h Rtrans in
+omit Rtrans in
 theorem eq_class_intro (a b : α) : R a = R b -> R a b := by
   intro h
   have ha := congrArg (fun f => f a) h
@@ -452,7 +482,7 @@ theorem mk_quotient_elt_of q : mk_quotient R (R (elt_of R q)) = q := by
     apply eq_class_intro_elt _ <;> try assumption
     generalize (elt_of R q) = a ; unfold elt_of
     obtain ⟨q, h_eq⟩ := q
-    have h_aux := (Iff.of_eq (@dest_mk_quotient α R h (R a))).1
+    have h_aux := (Iff.of_eq (@dest_mk_quotient α R (R a))).1
     rw[h_aux, Rsymm]
     · apply eq_elt_of R ; assumption
     · unfold is_eq_class ; exact ⟨a, by rfl⟩
@@ -472,14 +502,13 @@ theorem Qq_qQ : ∀ q : Quotient (@setoid_quot α R Rrefl Rsymm Rtrans),
     have h_y : is_eq_class R (class_of R q.out) :=
       by unfold is_eq_class class_of ; exact ⟨q.out, by rfl⟩
     simp only [h_y] ; unfold elt_of dest_quotient dest class_of ; simp
-    have h_1 : R q.out (Classical.epsilon (R q.out)) :=
-      Classical.epsilon_spec ⟨q.out, Rrefl q.out⟩
+    have h_1 : R q.out (epp (R q.out)) :=
+      epp_spec ⟨q.out, Rrefl q.out⟩
     rw[Rsymm] at h_1
-    have h_2 : ⟦Classical.epsilon (R q.out)⟧ = ⟦q.out⟧
+    have h_2 : ⟦epp (R q.out)⟧ = ⟦q.out⟧
       := @Quotient.sound _ (@setoid_quot α R Rrefl Rsymm Rtrans) _ _ h_1
     simpa [Quot.out_eq] using h_2
 
-omit h in
 theorem rel_out : ∀ a : α,
   R a (⟦a⟧ : Quotient ((@setoid_quot α R Rrefl Rsymm Rtrans))).out := by
     intro x
@@ -488,7 +517,7 @@ theorem rel_out : ∀ a : α,
     exact Quotient.exact (h1.symm)
 
 theorem qQ_Qq : ∀ q : QUOTIENT R,
-   @quot_to_QUOT α R h Rrefl Rsymm Rtrans (QUOT_to_quot R q) = q := by
+   @quot_to_QUOT α R Rrefl Rsymm Rtrans (QUOT_to_quot R q) = q := by
     intro q
     unfold quot_to_QUOT QUOT_to_quot mk_quotient mk
     have h_y : is_eq_class R
@@ -501,19 +530,19 @@ theorem qQ_Qq : ∀ q : QUOTIENT R,
     · unfold class_of elt_of dest_quotient dest at h
       simp only at h
       subst A
-      have h_1 : R a (Classical.epsilon (R a)) := by apply eq_elt_of R ; assumption
-      have h_2 : R (Classical.epsilon (R a))
-                  (@Quotient.out α (@setoid_quot α R Rrefl Rsymm Rtrans) ⟦Classical.epsilon (R a)⟧)
+      have h_1 : R a (epp (R a)) := by apply eq_elt_of R ; assumption
+      have h_2 : R (epp (R a))
+                  (@Quotient.out α (@setoid_quot α R Rrefl Rsymm Rtrans) ⟦epp (R a)⟧)
                   := by apply rel_out
       have h_t := Rtrans _ _ _ h_1 h_2
       apply Rtrans _ _ _ h_t h
     · unfold class_of elt_of dest_quotient dest ; simp only
       subst A
-      have h_1 : R (Classical.epsilon (R a))
-        (@Quotient.out α (@setoid_quot α R Rrefl Rsymm Rtrans) ⟦Classical.epsilon (R a)⟧)
+      have h_1 : R (epp (R a))
+        (@Quotient.out α (@setoid_quot α R Rrefl Rsymm Rtrans) ⟦epp (R a)⟧)
           := by apply rel_out
       rw[Rsymm] at h
-      have h_2 := @eq_elt_of α R _ Rrefl a
+      have h_2 := @eq_elt_of α R Rrefl a
       have h_t := Rtrans _ _ _ h h_2
       rw[Rsymm]
       apply Rtrans _ _ _ h_t h_1
@@ -528,15 +557,15 @@ def one_ABS : Prop -> Unit := fun _ => ()
 
 def one_REP : Unit -> Prop := fun _ => True
 
-theorem axiom_0 : ∀ {α β : Type*} [Nonempty α] [Nonempty β], ∀ (t : α -> β),
+theorem axiom_0 : ∀ {α β : NonemptyType}, ∀ (t : α -> β),
 Eq (fun x : α => t x) t := by
-    intros α β _ _ t
+    intros α β t
     rfl
 
-theorem axiom_1 : ∀ {α : Type*} [Nonempty α], ∀ P : α -> Prop, ∀ x : α,
-(P x) -> P (@Classical.epsilon  α _ P) := by
-    intros _ _ _ x h
-    apply Classical.epsilon_spec_aux
+theorem axiom_1 : ∀ {α : NonemptyType}, ∀ P : α -> Prop, ∀ x : α,
+(P x) -> P (@epp  α P) := by
+    intros _ _ x h
+    apply epp_spec
     exact ⟨x, h⟩
 
 theorem axiom_2 : ∀ (a : Unit), Eq (one_ABS (one_REP a)) a := fun _ => rfl
@@ -546,33 +575,33 @@ theorem axiom_3 : ∀ (r : Prop), Eq ((fun b : Prop => b) r) (Eq (one_REP (one_A
     unfold one_REP
     simp
 
-theorem one_def : Eq () (@Classical.epsilon Unit _ one_REP ) := Eq.refl ()
+theorem one_def : Eq () (@epp Unit one_REP ) := Eq.refl ()
 
 /-!
 # Alignment of Product Type*
 -/
 
-def prod (A B : Type*) [Nonempty A] [Nonempty B] := Prod A B
-def prod_mk {A B : Type*} [Nonempty A] [Nonempty B] := @Prod.mk A B
-def prod_fst {A B : Type*} [Nonempty A] [Nonempty B] (P : A × B) := Prod.fst P
-def prod_snd {A B : Type*} [Nonempty A] [Nonempty B] (P : A × B) := Prod.snd P
+def prod (A B : NonemptyType) := Prod A B
+def prod_mk {A B : NonemptyType} := @Prod.mk A B
+def prod_fst {A B : NonemptyType} (P : A × B) := Prod.fst P
+def prod_snd {A B : NonemptyType} (P : A × B) := Prod.snd P
 
-instance (A B : Type*) [Nonempty A] [Nonempty B] : Nonempty (prod A B) :=
+instance (A B : NonemptyType) : Nonempty (prod A B) :=
       Nonempty.intro (prod_mk (@Classical.ofNonempty A _) (@Classical.ofNonempty B _))
 
 @[simp]
-theorem prod_def (A B : Type*) [Nonempty A] [Nonempty B] : prod A B = Prod A B := rfl
+theorem prod_def (A B : NonemptyType) : prod A B = Prod A B := rfl
 
-def mk_pair {α β : Type*} [Nonempty α] [Nonempty β] := fun x : α => fun y : β =>
+def mk_pair {α β : NonemptyType} := fun x : α => fun y : β =>
 fun a : α => fun b : β => (a = x) ∧ (b = y)
 
-noncomputable def ABS_prod : ∀ {α β : Type*} [Nonempty α] [Nonempty β], (α -> β -> Prop) -> Prod α β
-:= fun f => Classical.epsilon (fun p => f = mk_pair (Prod.fst p) (Prod.snd p))
+noncomputable def ABS_prod : ∀ {α β : NonemptyType}, (α -> β -> Prop) -> Prod α β
+:= fun f => epp (fun p => f = mk_pair (Prod.fst p) (Prod.snd p))
 
-def REP_prod : ∀ {α β : Type*} [Nonempty α] [Nonempty β], Prod α β -> α -> β -> Prop
+def REP_prod : ∀ {α β : NonemptyType}, Prod α β -> α -> β -> Prop
 := fun P a b => mk_pair (Prod.fst P) (Prod.snd P) a b
 
-theorem mk_pair_inj {α β : Type*} [Nonempty α] [Nonempty β] {x x1 : α} {y y1 : β} :
+theorem mk_pair_inj {α β : NonemptyType} {x x1 : α} {y y1 : β} :
 mk_pair x y = mk_pair x1 y1 -> x = x1 ∧ y = y1 := by
     intro h
     unfold mk_pair at h
@@ -580,7 +609,7 @@ mk_pair x y = mk_pair x1 y1 -> x = x1 ∧ y = y1 := by
     simp only [and_self, eq_iff_iff, true_iff] at hxy
     exact hxy
 
-theorem ABS_prod_mk_pair {α β : Type*} [Nonempty α] [Nonempty β] {x : α} {y : β} :
+theorem ABS_prod_mk_pair {α β : NonemptyType} {x : α} {y : β} :
 (x,y) = ABS_prod (mk_pair x y) := by
     unfold ABS_prod
     apply align_epsilon
@@ -591,11 +620,11 @@ theorem ABS_prod_mk_pair {α β : Type*} [Nonempty α] [Nonempty β] {x : α} {y
         have h_aux := Eq.trans h h_1
         exact mk_pair_inj h_aux
 
-theorem axiom_4 : ∀ {α β : Type*} [Nonempty α] [Nonempty β] (a : Prod α β),
-Eq (@ABS_prod α β _ _ (@REP_prod α β _ _ a)) a := fun _ => ABS_prod_mk_pair.symm
+theorem axiom_4 : ∀ {α β : NonemptyType} (a : Prod α β),
+Eq (@ABS_prod α β (@REP_prod α β a)) a := fun _ => ABS_prod_mk_pair.symm
 
-theorem axiom_5 : ∀ {α β : Type*} [Nonempty α] [Nonempty β] (r : α -> β -> Prop), Eq ((fun x : α -> β -> Prop => ∃ a : α, ∃ b : β, Eq x (@mk_pair α β _ _ a b)) r) (Eq (@REP_prod α β _ _ (@ABS_prod α β _ _ r)) r) := by
-    intro α β _ _ r
+theorem axiom_5 : ∀ {α β : NonemptyType} (r : α -> β -> Prop), Eq ((fun x : α -> β -> Prop => ∃ a : α, ∃ b : β, Eq x (@mk_pair α β a b)) r) (Eq (@REP_prod α β (@ABS_prod α β r)) r) := by
+    intro α β r
     apply Eq.propIntro
     ·   intro h
         simp only at h
@@ -610,12 +639,12 @@ theorem axiom_5 : ∀ {α β : Type*} [Nonempty α] [Nonempty β] (r : α -> β 
         symm
         exact h
 
-theorem mk_pair_def {α β : Type*} [Nonempty α] [Nonempty β] : Eq (@mk_pair α β _ _) (fun x : α => fun y : β => fun a : α => fun b : β => And (Eq a x) (Eq b y)) := Eq.refl (@mk_pair α β _ _)
+theorem mk_pair_def {α β : NonemptyType} : Eq (@mk_pair α β) (fun x : α => fun y : β => fun a : α => fun b : β => And (Eq a x) (Eq b y)) := Eq.refl (@mk_pair α β)
 
-theorem pair_def {α β : Type*} [Nonempty α] [Nonempty β] : Eq (@prod_mk α β _ _) (fun x : α => fun y : β => @ABS_prod α β _ _ (@mk_pair α β _ _ x y)) := by
+theorem pair_def {α β : NonemptyType} : Eq (@prod_mk α β) (fun x : α => fun y : β => @ABS_prod α β (@mk_pair α β x y)) := by
     funext x y ; exact ABS_prod_mk_pair
 
-theorem FST_def {α β : Type*} [Nonempty α] [Nonempty β] : Eq (@prod_fst α β _ _) (fun p : Prod α β => @Classical.epsilon α _ (fun x : α => ∃ y : β, Eq p (@prod_mk α β _ _ x y))) := by
+theorem FST_def {α β : NonemptyType} : Eq (@prod_fst α β) (fun p : Prod α β => @epp α (fun x : α => ∃ y : β, Eq p (@prod_mk α β x y))) := by
     funext p
     apply align_epsilon
     ·   exact ⟨p.snd, rfl⟩
@@ -624,7 +653,7 @@ theorem FST_def {α β : Type*} [Nonempty α] [Nonempty β] : Eq (@prod_fst α �
         unfold prod_mk at h; unfold prod_fst
         rw [h]
 
-theorem SND_def {α β : Type*} [Nonempty α] [Nonempty β] : Eq (@prod_snd α β _ _) (fun p : Prod α β => @Classical.epsilon β _ (fun y : β => ∃ x : α, Eq p (@prod_mk α β _ _ x y))) := by
+theorem SND_def {α β : NonemptyType} : Eq (@prod_snd α β) (fun p : Prod α β => @epp β (fun y : β => ∃ x : α, Eq p (@prod_mk α β x y))) := by
     funext p
     apply align_epsilon
     ·   exact ⟨p.fst, rfl⟩
@@ -641,26 +670,26 @@ theorem SND_def {α β : Type*} [Nonempty α] [Nonempty β] : Eq (@prod_snd α �
 noncomputable def _FALSITY_ : Prop := False
 theorem _FALSITY__def : _FALSITY_ = False := by apply Eq.refl _FALSITY_
 @[reducible]
-noncomputable def o {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : (B -> C) -> (A -> B) -> A -> C := fun f : B -> C => fun g : A -> B => fun x : A => f (g x)
-theorem o_def {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : (@o A B C _ _ _) = (fun f : B -> C => fun g : A -> B => fun x : A => f (g x)) := by apply Eq.refl (@o A B C _ _ _)
+noncomputable def o {A B C : NonemptyType} : (B -> C) -> (A -> B) -> A -> C := fun f : B -> C => fun g : A -> B => fun x : A => f (g x)
+theorem o_def {A B C : NonemptyType} : (@o A B C) = (fun f : B -> C => fun g : A -> B => fun x : A => f (g x)) := by apply Eq.refl (@o A B C)
 @[reducible]
-noncomputable def I {A : Type*} [Nonempty A] : A -> A := fun x : A => x
-theorem I_def {A : Type*} [Nonempty A] : (@I A _) = (fun x : A => x) := by apply Eq.refl (@I A _)
+noncomputable def I {A : NonemptyType} : A -> A := fun x : A => x
+theorem I_def {A : NonemptyType} : (@I A) = (fun x : A => x) := by apply Eq.refl (@I A)
 @[reducible]
 noncomputable def hashek : Prop := True
 theorem hashek_def : hashek = True := by apply Eq.refl hashek
 @[reducible]
-noncomputable def LET {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B) -> A -> B := fun f : A -> B => fun x : A => f x
-theorem LET_def {A B : Type*} [Nonempty A] [Nonempty B] : (@LET A B _ _) = (fun f : A -> B => fun x : A => f x) := by apply Eq.refl (@LET A B _ _)
+noncomputable def LET {A B : NonemptyType} : (A -> B) -> A -> B := fun f : A -> B => fun x : A => f x
+theorem LET_def {A B : NonemptyType} : (@LET A B) = (fun f : A -> B => fun x : A => f x) := by apply Eq.refl (@LET A B)
 @[reducible]
-noncomputable def LET_END {A : Type*} [Nonempty A] : A -> A := fun t : A => t
-theorem LET_END_def {A : Type*} [Nonempty A] : (@LET_END A _) = (fun t : A => t) := by apply Eq.refl (@LET_END A _)
+noncomputable def LET_END {A : NonemptyType} : A -> A := fun t : A => t
+theorem LET_END_def {A : NonemptyType} : (@LET_END A) = (fun t : A => t) := by apply Eq.refl (@LET_END A)
 @[reducible]
-noncomputable def GABS {A : Type*} [Nonempty A] : (A -> Prop) -> A := fun P : A -> Prop => @Classical.epsilon A _ P
-theorem GABS_def {A : Type*} [Nonempty A] : (@GABS A _) = (fun P : A -> Prop => @Classical.epsilon A _ P) := by apply Eq.refl (@GABS A _)
+noncomputable def GABS {A : NonemptyType} : (A -> Prop) -> A := fun P : A -> Prop => @epp A P
+theorem GABS_def {A : NonemptyType} : (@GABS A) = (fun P : A -> Prop => @epp A P) := by apply Eq.refl (@GABS A)
 @[reducible]
-noncomputable def _SEQPATTERN {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B -> Prop) -> (A -> B -> Prop) -> A -> B -> Prop := fun r : A -> B -> Prop => fun s : A -> B -> Prop => fun x : A => @COND (B -> Prop) _ (∃ y : B, r x y) (r x) (s x)
-theorem _SEQPATTERN_def {A B : Type*} [Nonempty A] [Nonempty B] : (@_SEQPATTERN A B _ _) = (fun r : A -> B -> Prop => fun s : A -> B -> Prop => fun x : A => @COND (B -> Prop) _ (∃ y : B, r x y) (r x) (s x)) := by apply Eq.refl (@_SEQPATTERN A B _ _)
+noncomputable def _SEQPATTERN {A B : NonemptyType} : (A -> B -> Prop) -> (A -> B -> Prop) -> A -> B -> Prop := fun r : A -> B -> Prop => fun s : A -> B -> Prop => fun x : A => @COND (B -> Prop) (∃ y : B, r x y) (r x) (s x)
+theorem _SEQPATTERN_def {A B : NonemptyType} : (@_SEQPATTERN A B) = (fun r : A -> B -> Prop => fun s : A -> B -> Prop => fun x : A => @COND (B -> Prop) (∃ y : B, r x y) (r x) (s x)) := by apply Eq.refl (@_SEQPATTERN A B)
 @[reducible]
 noncomputable def _UNGUARDED_PATTERN : Prop -> Prop -> Prop := fun p : Prop => fun r : Prop => p ∧ r
 theorem _UNGUARDED_PATTERN_def : _UNGUARDED_PATTERN = (fun p : Prop => fun r : Prop => p ∧ r) := by apply Eq.refl _UNGUARDED_PATTERN
@@ -668,11 +697,11 @@ theorem _UNGUARDED_PATTERN_def : _UNGUARDED_PATTERN = (fun p : Prop => fun r : P
 noncomputable def _GUARDED_PATTERN : Prop -> Prop -> Prop -> Prop := fun p : Prop => fun g : Prop => fun r : Prop => p ∧ (g ∧ r)
 theorem _GUARDED_PATTERN_def : _GUARDED_PATTERN = (fun p : Prop => fun g : Prop => fun r : Prop => p ∧ (g ∧ r)) := by apply Eq.refl _GUARDED_PATTERN
 @[reducible]
-noncomputable def _MATCH {A B : Type*} [Nonempty A] [Nonempty B] : A -> (A -> B -> Prop) -> B := fun e : A => fun r : A -> B -> Prop => @COND B _ (@EXISTSUNIQUE B _ (r e)) (@Classical.epsilon B _ (r e)) (@Classical.epsilon B _ (fun z : B => False))
-theorem _MATCH_def {A B : Type*} [Nonempty A] [Nonempty B] : (@_MATCH A B _ _) = (fun e : A => fun r : A -> B -> Prop => @COND B _ (@EXISTSUNIQUE B _ (r e)) (@Classical.epsilon B _ (r e)) (@Classical.epsilon B _ (fun z : B => False))) := by apply Eq.refl (@_MATCH A B _ _)
+noncomputable def _MATCH {A B : NonemptyType} : A -> (A -> B -> Prop) -> B := fun e : A => fun r : A -> B -> Prop => @COND B (@EXISTSUNIQUE B (r e)) (@epp B (r e)) (@epp B (fun z : B => False))
+theorem _MATCH_def {A B : NonemptyType} : (@_MATCH A B) = (fun e : A => fun r : A -> B -> Prop => @COND B (@EXISTSUNIQUE B (r e)) (@epp B (r e)) (@epp B (fun z : B => False))) := by apply Eq.refl (@_MATCH A B)
 @[reducible]
-noncomputable def _FUNCTION {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B -> Prop) -> A -> B := fun r : A -> B -> Prop => fun x : A => @COND B _ (@EXISTSUNIQUE B _ (r x)) (@Classical.epsilon B _ (r x)) (@Classical.epsilon B _ (fun z : B => False))
-theorem _FUNCTION_def {A B : Type*} [Nonempty A] [Nonempty B] : (@_FUNCTION A B _ _) = (fun r : A -> B -> Prop => fun x : A => @COND B _ (@EXISTSUNIQUE B _ (r x)) (@Classical.epsilon B _ (r x)) (@Classical.epsilon B _ (fun z : B => False))) := by apply Eq.refl (@_FUNCTION A B _ _)
+noncomputable def _FUNCTION {A B : NonemptyType} : (A -> B -> Prop) -> A -> B := fun r : A -> B -> Prop => fun x : A => @COND B (@EXISTSUNIQUE B (r x)) (@epp B (r x)) (@epp B (fun z : B => False))
+theorem _FUNCTION_def {A B : NonemptyType} : (@_FUNCTION A B) = (fun r : A -> B -> Prop => fun x : A => @COND B (@EXISTSUNIQUE B (r x)) (@epp B (r x)) (@epp B (fun z : B => False))) := by apply Eq.refl (@_FUNCTION A B)
 
 /-!
 # Tactics for alignments
@@ -692,7 +721,7 @@ elab "epsilon_elim" : tactic =>
     let β ← Lean.Meta.inferType lhs
     let srtv ← Lean.Meta.whnf (← Lean.Meta.inferType β)
     let v := srtv.sortLevel!
-    let_expr Classical.epsilon _ _ _ a := rhs
+    let_expr epp _ _ a := rhs
       | throwError "Right hand side is not of the form ε P r"
     let α' ← Lean.Meta.inferType a
     let α := .forallE `x α' β .default
@@ -785,8 +814,8 @@ elab "part_tac_1" Q:term : tactic =>
     match_expr goalType with
     | Eq _ lhs rhs =>
       match_expr rhs with
-      | Classical.epsilon _ _ P a S =>
-        partTacFinish ``partial_align_1 1 goalMvar lhs a #[none, none, none, none, a, S, Q'] P
+      | epp _ P a S =>
+        partTacFinish ``partial_align_1 1 goalMvar lhs a #[none, none, none, a, S, Q'] P
       | _ => throwError "Right hand side is not of the form ε P uv0 x"
     | _ => throwError "Goal is not an equality"
 
@@ -798,8 +827,8 @@ elab "part_tac_2" Q:term : tactic =>
     match_expr goalType with
     | Eq _ lhs rhs =>
       match_expr rhs with
-      | Classical.epsilon _ _ P a x S =>
-        let leadingArgs : Array (Option Lean.Expr) := #[none, none, none, none, none, a, x, S, Q']
+      | epp _ P a x S =>
+        let leadingArgs : Array (Option Lean.Expr) := #[none, none, none, none, a, x, S, Q']
         partTacFinish ``partial_align_2 2 goalMvar lhs a leadingArgs P
       | _ => throwError "Right hand side is not of the form ε P uv0 x y"
     | _ => throwError "Goal is not an equality"
@@ -812,9 +841,9 @@ elab "part_tac_3" Q:term : tactic =>
     match_expr goalType with
     | Eq _ lhs rhs =>
       match_expr rhs with
-      | Classical.epsilon _ _ P a x y S =>
+      | epp _ P a x y S =>
         let leadingArgs : Array (Option Lean.Expr) :=
-          #[none, none, none, none, none, none, none, a, x, y, S, Q']
+          #[none, none, none, none, none, a, x, y, S, Q']
         partTacFinish ``partial_align_3 3 goalMvar lhs a leadingArgs P
       | _ => throwError "Right hand side is not of the form ε P uv0 x y z"
     | _ => throwError "Goal is not an equality"
@@ -931,6 +960,36 @@ def unfoldInstProjections (className : Name) (e : Expr) : MetaM Expr :=
             return .visit e'
     return .continue)
 
+/-- Replace the carrier of an explicit `NonemptyType` by the type itself, e.g.
+`NonemptyType.type ⟨ℕ, _⟩` ↦ `ℕ`, and `epp` by `Classical.epsilon`. -/
+def reduceNonemptyTypes (e : Expr) : MetaM Expr :=
+  transform e (post := fun e => do
+    if e.isAppOf ``epp && e.getAppNumArgs > 0 then
+      if let some e' ← unfoldDefinition? e then return .visit e'.eta
+    let_expr NonemptyType.type A := e | return .continue
+    let A ← whnfR A
+    if A.isAppOfArity ``Subtype.mk 4 then return .visit (A.getArg! 2)
+    return .continue)
+
+/-- The names and universe levels of the leading `NonemptyType` parameters of a statement. -/
+def nonemptyTypeParams : Expr → List (Name × Level)
+  | .forallE x (.const ``NonemptyType [u]) b _ => (x, u) :: nonemptyTypeParams b
+  | _ => []
+
+/-- Unbundle the types of a statement `ty` proved by `pf`:
+`∀ {A B : NonemptyType}, P A B` ↦ `∀ {A B : Type} [Nonempty A] [Nonempty B], P ⟨A, _⟩ ⟨B, _⟩`. -/
+def unbundleNonemptyTypes (ty pf : Expr) : MetaM (Expr × Expr) := do
+  let ps := (nonemptyTypeParams ty).toArray
+  let instName (i : Nat) := if i == 0 then `inst else (`inst).appendIndexAfter i
+  withLocalDecls (ps.map fun (x, u) => (x, .implicit, fun _ => pure (.sort (.succ u)))) fun As => do
+  withLocalDecls (As.mapIdx fun i A =>
+    (instName i, .instImplicit, fun _ => mkAppM ``Nonempty #[A])) fun hs => do
+    let Bs := (ps.zip (As.zip hs)).map fun ((_, u), A, h) =>
+      let p := .lam `α (.sort (.succ u)) (mkApp (.const ``Nonempty [.succ u]) (.bvar 0)) .default
+      mkApp4 (.const ``Subtype.mk [.succ (.succ u)]) (.sort (.succ u)) p A h
+    let ty ← reduceNonemptyTypes (← instantiateForall ty Bs)
+    return (← mkForallFVars (As ++ hs) ty, ← mkLambdaFVars (As ++ hs) (mkAppN pf Bs))
+
 /-- `thm_<name>` ↦ `hol_<name>`, in the same namespace. -/
 def holReadableName : Name → Name
   | .str p s =>
@@ -938,7 +997,7 @@ def holReadableName : Name → Name
   | n => n.appendBefore "hol_"
 
 /-- Add the theorem `hol_<name>` stating `thm_<name> inst` with the projections of `inst`
-unfolded and the sugar applied. The first argument of `thm_<name>` must be the instance. -/
+unfolded, the types unbundled and the sugar applied. The first argument of `thm_<name>` must be the instance. -/
 def mkHolReadable (declName : Name) (inst : Expr) : MetaM Name := do
   let info ← getConstInfo declName
   let instTy ← whnf (← inferType inst)
@@ -948,6 +1007,7 @@ def mkHolReadable (declName : Name) (inst : Expr) : MetaM Name := do
     throwError "the first argument of {declName} is not of type {instTy}"
   let ty ← unfoldInstProjections className (b.instantiate1 inst)
   let pf := mkApp (mkConst declName (info.levelParams.map mkLevelParam)) inst
+  let (ty, pf) ← unbundleNonemptyTypes ty pf
   let newName := holReadableName declName
   addDecl <| .thmDecl {
     name := newName, levelParams := info.levelParams
@@ -978,19 +1038,19 @@ def ind : Type := Nat
 
 instance : Nonempty ind := Nonempty.intro Nat.zero
 
-def ONE_ONE {α β : Type*} [Nonempty α] [Nonempty β] :=
+def ONE_ONE {α β : NonemptyType} :=
 fun _2064 : α -> β => forall x1 : α, forall x2 : α, ((_2064 x1) = (_2064 x2)) -> x1 = x2
 
-theorem ONE_ONE_def {α β : Type*} [Nonempty α] [Nonempty β] :
-Eq (@ONE_ONE α β _ _) (fun _2064 : α -> β => ∀ x1 : α, ∀ x2 : α, (Eq (_2064 x1) (_2064 x2)) -> Eq x1 x2) :=  Eq.refl (@ONE_ONE α β _ _)
+theorem ONE_ONE_def {α β : NonemptyType} :
+Eq (@ONE_ONE α β) (fun _2064 : α -> β => ∀ x1 : α, ∀ x2 : α, (Eq (_2064 x1) (_2064 x2)) -> Eq x1 x2) :=  Eq.refl (@ONE_ONE α β)
 
-noncomputable def ONTO {α β : Type*} [Nonempty α] [Nonempty β] : (α -> β) -> Prop := fun _2069 : α -> β => ∀ y : β, ∃ x : α, Eq y (_2069 x)
+noncomputable def ONTO {α β : NonemptyType} : (α -> β) -> Prop := fun _2069 : α -> β => ∀ y : β, ∃ x : α, Eq y (_2069 x)
 
-theorem ONTO_def {α β : Type*} [Nonempty α] [Nonempty β] :
-Eq (@ONTO α β _ _) (fun _2069 : α -> β => ∀ y : β, ∃ x : α, Eq y (_2069 x))
-:= Eq.refl (@ONTO α β _ _)
+theorem ONTO_def {α β : NonemptyType} :
+Eq (@ONTO α β) (fun _2069 : α -> β => ∀ y : β, ∃ x : α, Eq y (_2069 x))
+:= Eq.refl (@ONTO α β)
 
-theorem axiom_6 : ∃ f : ind -> ind, And (@ONE_ONE ind ind _ _ f) (Not (@ONTO ind ind _ _ f)) := by
+theorem axiom_6 : ∃ f : ind -> ind, And (@ONE_ONE ind ind f) (Not (@ONTO ind ind f)) := by
   refine ⟨Nat.succ,?_⟩
   apply And.intro
   · unfold ONE_ONE
@@ -1006,16 +1066,16 @@ def IND_SUC_pred : (ind -> ind) -> Prop := (fun f : ind -> ind =>
 ∃ z : ind, And (∀ x1 : ind, ∀ x2 : ind, Eq (Eq (f x1) (f x2)) (Eq x1 x2))
 (∀ x : ind, Not (Eq (f x) z)))
 
-noncomputable def IND_SUC : ind -> ind := @Classical.epsilon (ind -> ind) _ IND_SUC_pred
+noncomputable def IND_SUC : ind -> ind := @epp (ind -> ind) IND_SUC_pred
 
-theorem IND_SUC_def : Eq IND_SUC (@Classical.epsilon (Nat -> ind) _ (fun f : ind -> ind => ∃ z : ind, And (∀ x1 : ind, ∀ x2 : ind, Eq (Eq (f x1) (f x2)) (Eq x1 x2)) (∀ x : ind, Not (Eq (f x) z)))) := Eq.refl IND_SUC
+theorem IND_SUC_def : Eq IND_SUC (@epp (Nat -> ind) (fun f : ind -> ind => ∃ z : ind, And (∀ x1 : ind, ∀ x2 : ind, Eq (Eq (f x1) (f x2)) (Eq x1 x2)) (∀ x : ind, Not (Eq (f x) z)))) := Eq.refl IND_SUC
 
 def IND_0_pred : ind -> Prop := (fun z : ind => And (∀ x1 : ind, ∀ x2 : ind, Eq
 (Eq (IND_SUC x1) (IND_SUC x2)) (Eq x1 x2)) (∀ x : ind, Not (Eq (IND_SUC x) z)))
 
-noncomputable def IND_0 : ind := @Classical.epsilon ind _ IND_0_pred
+noncomputable def IND_0 : ind := @epp ind IND_0_pred
 
-theorem IND_0_def : Eq IND_0 (@Classical.epsilon ind _ (fun z : ind => And (∀ x1 : ind, ∀ x2 : ind, Eq (Eq (IND_SUC x1) (IND_SUC x2)) (Eq x1 x2)) (∀ x : ind, Not (Eq (IND_SUC x) z)))) := Eq.refl IND_0
+theorem IND_0_def : Eq IND_0 (@epp ind (fun z : ind => And (∀ x1 : ind, ∀ x2 : ind, Eq (Eq (IND_SUC x1) (IND_SUC x2)) (Eq x1 x2)) (∀ x : ind, Not (Eq (IND_SUC x) z)))) := Eq.refl IND_0
 
 theorem IND_SUC_ex : ∃ f, IND_SUC_pred f := by
   obtain ⟨f,⟨h1,h2⟩⟩ := by apply axiom_6
@@ -1035,7 +1095,7 @@ theorem IND_SUC_ex : ∃ f, IND_SUC_pred f := by
 
 theorem IND_SUC_prop : IND_SUC_pred IND_SUC := by
   unfold IND_SUC
-  apply Classical.epsilon_spec
+  apply epp_spec
   exact IND_SUC_ex
 
 theorem IND_SUC_inj : ONE_ONE IND_SUC := by
@@ -1044,9 +1104,7 @@ theorem IND_SUC_inj : ONE_ONE IND_SUC := by
   unfold IND_SUC_pred at h
   obtain ⟨z,⟨inj,onto⟩⟩ := h
   intros x y h
-  have inj := inj x y
-  rewrite [<- inj]
-  exact h
+  exact (inj x y).mp h
 
 theorem IND_0_ex : exists z, IND_0_pred z := by
   have h := IND_SUC_prop
@@ -1060,7 +1118,7 @@ theorem IND_0_ex : exists z, IND_0_pred z := by
 
 theorem IND_0_prop : IND_0_pred IND_0 := by
   unfold IND_0
-  apply Classical.epsilon_spec
+  apply epp_spec
   exact IND_0_ex
 
 theorem IND_SUC_neq_0 i : IND_SUC i ≠ IND_0 := by
@@ -1116,7 +1174,7 @@ theorem dest_num_inj (n m : Nat) : dest_num n = dest_num m -> n = m := by
 
 def mk_num_pred (i : ind) (n : Nat) := i = dest_num n
 
-noncomputable def mk_num (i : ind) := Classical.epsilon (mk_num_pred i)
+noncomputable def mk_num (i : ind) := epp (mk_num_pred i)
 
 theorem axiom_7 : ∀ (a : Nat), Eq (mk_num (dest_num a)) a := by
   intro n
@@ -1169,7 +1227,7 @@ theorem axiom_8 : ∀ (i : ind), Eq (NUM_REP i) (Eq (dest_num (mk_num i)) i) := 
   apply Eq.propIntro
   · intro h
     symm
-    exact Classical.epsilon_spec (axiom_8_left h)
+    exact epp_spec (axiom_8_left h)
   · intro h
     rw [<- h, NUM_REP_eq_dest_num_img]
     simp only
@@ -1209,7 +1267,7 @@ theorem BIT1_def : BIT1 = (fun _2143 : Nat => Nat.succ (BIT0 _2143)) := rfl
 
 theorem NUMERAL_def : Eq NUMERAL (fun _2128 : Nat => _2128) := Eq.refl NUMERAL
 
-theorem BIT0_def : BIT0 = @Classical.epsilon (Nat -> Nat) _ (fun y0 : Nat -> Nat => ((y0 (NUMERAL Nat.zero)) = (NUMERAL Nat.zero)) ∧ (forall y1 : Nat, (y0 (Nat.succ y1)) = (Nat.succ (Nat.succ (y0 y1))))) := by
+theorem BIT0_def : BIT0 = @epp (Nat -> Nat) (fun y0 : Nat -> Nat => ((y0 (NUMERAL Nat.zero)) = (NUMERAL Nat.zero)) ∧ (forall y1 : Nat, (y0 (Nat.succ y1)) = (Nat.succ (Nat.succ (y0 y1))))) := by
   apply align_epsilon
   · simp only [Nat.zero_eq, Nat.succ_eq_add_one]
     unfold BIT0 NUMERAL
@@ -1226,49 +1284,49 @@ theorem BIT0_def : BIT0 = @Classical.epsilon (Nat -> Nat) _ (fun y0 : Nat -> Nat
       have h1 := h1 n
       lia
 
-theorem PRE_def : Eq Nat.pred (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat) _
+theorem PRE_def : Eq Nat.pred (@epp ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat)
 (fun PRE' : (Prod Nat (Prod Nat Nat)) -> Nat -> Nat =>
 ∀ _2151 : Prod Nat (Prod Nat Nat), And (Eq (PRE' _2151 (NUMERAL Nat.zero)) (NUMERAL Nat.zero))
 (∀ n : Nat, Eq (PRE' _2151 (Nat.succ n)) n))
-(@prod_mk Nat (Prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
-(@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat (Prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
 (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))) := by
   epsilon_align_total
 
-theorem add_def : Eq Nat.add (@Classical.epsilon (Nat -> Nat -> Nat -> Nat) _
+theorem add_def : Eq Nat.add (@epp (Nat -> Nat -> Nat -> Nat)
 (fun add' : Nat -> Nat -> Nat -> Nat => ∀ _2155 : Nat,
 And (∀ n : Nat, Eq (add' _2155 (NUMERAL Nat.zero) n) n)
 (∀ m : Nat, ∀ n : Nat, Eq (add' _2155 (Nat.succ m) n) (Nat.succ (add' _2155 m n))))
 (NUMERAL (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) := by
   epsilon_align_total
 
-theorem mul_def : Eq Nat.mul (@Classical.epsilon (Nat -> Nat -> Nat -> Nat) _
+theorem mul_def : Eq Nat.mul (@epp (Nat -> Nat -> Nat -> Nat)
 (fun mul' : Nat -> Nat -> Nat -> Nat => ∀ _2186 : Nat,
 And (∀ n : Nat, Eq (mul' _2186 (NUMERAL Nat.zero) n) (NUMERAL Nat.zero)) (∀ m : Nat, ∀ n : Nat,
 Eq (mul' _2186 (Nat.succ m) n) (Nat.add (mul' _2186 m n) n)))
 (NUMERAL (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) := by
   epsilon_align_total
 
-theorem EXP_def : Eq Nat.pow (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat) _
+theorem EXP_def : Eq Nat.pow (@epp ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat)
 (fun EXP' : (Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat => ∀ _2224 : Prod Nat (Prod Nat Nat),
 And (∀ m : Nat, Eq (EXP' _2224 m (NUMERAL Nat.zero)) (NUMERAL (BIT1 Nat.zero)))
 (∀ m : Nat, ∀ n : Nat, Eq (EXP' _2224 m (Nat.succ n)) (Nat.mul m (EXP' _2224 m n))))
-(@prod_mk Nat (Prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
-(@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat (Prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
 (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))) := by
   epsilon_align_total
 
-theorem le_def : Eq Nat.le (@Classical.epsilon ((Prod Nat Nat) -> Nat -> Nat -> Prop) _
+theorem le_def : Eq Nat.le (@epp ((Prod Nat Nat) -> Nat -> Nat -> Prop)
 (fun le' : (Prod Nat Nat) -> Nat -> Nat -> Prop => ∀ _2241 : Prod Nat Nat, And
 (∀ m : Nat, Eq (le' _2241 m (NUMERAL Nat.zero))
 (Eq m (NUMERAL Nat.zero)))
 (∀ m : Nat, ∀ n : Nat, Eq (le' _2241 m (Nat.succ n)) (Or (Eq m (Nat.succ n))
 (le' _2241 m n))))
-(@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 (BIT1 Nat.zero)))))))
+(@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 (BIT1 Nat.zero)))))))
 (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 (BIT1 Nat.zero))))))))) := by
   epsilon_align_total
 
-theorem lt_def : Eq Nat.lt (@Classical.epsilon (Nat -> Nat -> Nat -> Prop) _
+theorem lt_def : Eq Nat.lt (@epp (Nat -> Nat -> Nat -> Prop)
 (fun lt : Nat -> Nat -> Nat -> Prop =>
 ∀ _2248 : Nat, And (∀ m : Nat, Eq (lt _2248 m (NUMERAL Nat.zero)) False) (∀ m : Nat, ∀ n : Nat,
 Eq (lt _2248 m (Nat.succ n)) (Or (Eq m n) (lt _2248 m n))))
@@ -1284,7 +1342,7 @@ theorem gt_def : Eq GT.gt (fun _2261 : Nat => fun _2262 : Nat => Nat.lt _2262 _2
   simp
 
 theorem MAX_def : Eq Nat.max (fun _2273 : Nat => fun _2274 : Nat =>
-@COND Nat _ (Nat.le _2273 _2274) _2274 _2273) := by
+@COND Nat (Nat.le _2273 _2274) _2274 _2273) := by
   unfold Nat.max
   funext n m;
   simp only [Nat.le_eq]
@@ -1292,51 +1350,52 @@ theorem MAX_def : Eq Nat.max (fun _2273 : Nat => fun _2274 : Nat =>
   grind
 
 theorem MIN_def : Eq Nat.min (fun _2285 : Nat => fun _2286 : Nat =>
-@COND Nat _ (Nat.le _2285 _2286) _2285 _2286) := by
+@COND Nat (Nat.le _2285 _2286) _2285 _2286) := by
   unfold Nat.min
   funext n m;
   simp only [Nat.le_eq]
   unfold COND
   grind
 
-theorem minus_def : Eq Nat.sub (@Classical.epsilon (Nat -> Nat -> Nat -> Nat) _
+theorem minus_def : Eq Nat.sub (@epp (Nat -> Nat -> Nat -> Nat)
 (fun minus' : Nat -> Nat -> Nat -> Nat => ∀ _2766 : Nat,
 And (∀ m : Nat, Eq (minus' _2766 m (NUMERAL Nat.zero)) m) (∀ m : Nat, ∀ n : Nat,
 Eq (minus' _2766 m (Nat.succ n)) (Nat.pred (minus' _2766 m n))))
 (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) := by
   epsilon_align_total
 
-theorem FACT_def : Eq Nat.factorial (@Classical.epsilon ((Prod Nat (Prod Nat (Prod Nat Nat))) -> Nat -> Nat) _ (fun FACT' : (Prod Nat (Prod Nat (Prod Nat Nat))) -> Nat -> Nat => ∀ _2944 : Prod Nat
+theorem FACT_def : Eq Nat.factorial (@epp ((Prod Nat (Prod Nat (Prod Nat Nat))) -> Nat -> Nat) (fun FACT' : (Prod Nat (Prod Nat (Prod Nat Nat))) -> Nat -> Nat => ∀ _2944 : Prod Nat
 (Prod Nat (Prod Nat Nat)), And (Eq (FACT' _2944 (NUMERAL Nat.zero)) (NUMERAL (BIT1 Nat.zero))) (∀ n : Nat, Eq (FACT' _2944 (Nat.succ n)) (Nat.mul (Nat.succ n) (FACT' _2944 n))))
-(@prod_mk Nat (Prod Nat (Prod Nat Nat)) _ _
+(@prod_mk Nat (Prod Nat (Prod Nat Nat))
 (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
-(@prod_mk Nat (Prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
-(@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat (Prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
 (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))) := by
   epsilon_align_total
 
-theorem DIV_def : Eq Nat.div (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat) _
+theorem DIV_def : Eq Nat.div (@epp ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat)
 (fun q : (Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat => ∀ _3086 : Prod Nat (Prod Nat Nat),
-  ∃ r : Nat -> Nat -> Nat, ∀ m : Nat, ∀ n : Nat, @COND Prop _ (Eq n (NUMERAL Nat.zero))
+  ∃ r : Nat -> Nat -> Nat, ∀ m : Nat, ∀ n : Nat, @COND Prop (Eq n (NUMERAL Nat.zero))
   (And (Eq (q _3086 m n) (NUMERAL Nat.zero)) (Eq (r m n) m))
   (And (Eq m (Nat.add (Nat.mul (q _3086 m n) n) (r m n))) (Nat.lt (r m n) n)))
-(@prod_mk Nat (Prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
-  (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat (Prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+  (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
   (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))) := by
   epsilon_elim
   · simp_all +arith only [Nat.zero_eq, forall_const]
     apply Exists.intro Nat.mod
     · intros m n
+      rw [COND_Prop]
       cases n
       · simp only [NUMERAL, Nat.mul_eq, mul_zero, add_zero, Nat.lt_eq, Nat.not_lt_zero, and_false]
-        rw [COND_True]
+        rw [if_true]
         apply And.intro
         · exact Nat.div_zero m
         · exact Nat.mod_zero m
       · simp only [NUMERAL, Nat.add_eq_zero_iff, one_ne_zero, and_false, Nat.mul_eq, Nat.lt_eq,
         Order.lt_add_one_iff]
         expose_names
-        rw [COND_False]
+        rw [if_false]
         apply And.intro
         · rw [Nat.mul_comm]
           symm
@@ -1350,13 +1409,14 @@ theorem DIV_def : Eq Nat.div (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> N
     obtain ⟨r, h1⟩ := h1
     have h1 := h1 m k
     have h2 := hm m k
+    rw [COND_Prop] at h1 h2
     expose_names
     clear hd hm h1_1
     cases k
     · simp_all
     · simp_all +arith only [Nat.succ_eq_add_one, NUMERAL, Nat.add_eq_zero_iff, one_ne_zero,
       and_false, Prod.mk.eta, Order.lt_add_one_iff]
-      rewrite [COND_False] at h1 h2
+      rewrite [if_false] at h1 h2
       obtain ⟨h1_l, h1_r⟩ := h1
       obtain ⟨h2_l, h2_r⟩ := h2
       expose_names
@@ -1367,30 +1427,31 @@ theorem DIV_def : Eq Nat.div (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> N
       have h := (Nat.div_mod_unique hk).mpr ⟨h1', by simpa [k] using h1_r⟩
       exact h.1
 
-theorem MOD_def : Eq Nat.mod (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat) _
+theorem MOD_def : Eq Nat.mod (@epp ((Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat)
 (fun r : (Prod Nat (Prod Nat Nat)) -> Nat -> Nat -> Nat => ∀ _3087 : Prod Nat (Prod Nat Nat),
-  ∀ m : Nat, ∀ n : Nat, @COND Prop _ (Eq n (NUMERAL Nat.zero))
+  ∀ m : Nat, ∀ n : Nat, @COND Prop (Eq n (NUMERAL Nat.zero))
   (And (Eq (Nat.div m n) (NUMERAL Nat.zero))
     (Eq (r _3087 m n) m)) (And (Eq m (Nat.add (Nat.mul (Nat.div m n) n)
     (r _3087 m n))) (Nat.lt (r _3087 m n) n)))
-(@prod_mk Nat (Prod Nat Nat) _ _
+(@prod_mk Nat (Prod Nat Nat)
   (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
-  (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+  (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
     (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))) := by
   epsilon_elim
   · simp_all +arith only [Nat.zero_eq, forall_const]
     intros m n
+    rw [COND_Prop]
     cases n
     · simp_all only [NUMERAL, Nat.mul_eq, mul_zero, add_zero, Nat.lt_eq,
                   Nat.not_lt_zero, and_false]
-      rw [COND_True]
+      rw [if_true]
       apply And.intro
       · exact Nat.div_zero m
       · exact Nat.mod_zero m
     · simp_all +arith only [NUMERAL, Nat.add_eq_zero_iff, one_ne_zero, and_false, Nat.mul_eq,
       Nat.lt_eq, Order.lt_add_one_iff]
       expose_names
-      rw [COND_False]
+      rw [if_false]
       apply And.intro
       · rw [Nat.mul_comm]
         symm
@@ -1403,13 +1464,14 @@ theorem MOD_def : Eq Nat.mod (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> N
     have h1 := hd n.1 n.2.1 n.2.2
     have h1 := h1 m k
     have h2 := hm m k
+    rw [COND_Prop] at h1 h2
     expose_names
     clear hd hm h1_1
     cases k
     · simp_all
     · simp_all only [NUMERAL, Nat.succ_eq_add_one, Nat.add_eq_zero_iff, one_ne_zero,
                       and_false, Prod.mk.eta]
-      rewrite [COND_False] at h1 h2
+      rewrite [if_false] at h1 h2
       obtain ⟨h1_l, h1_r⟩ := h1
       obtain ⟨h2_l, h2_r⟩ := h2
       grind
@@ -1423,14 +1485,13 @@ def EVEN := @Even Nat _
 
 instance EVEN_decidable (n : Nat) [h : Decidable (Even n)] : Decidable (EVEN n) := h
 
-theorem EVEN_def : Eq EVEN (@Classical.epsilon ((Prod Nat (Prod Nat (Prod Nat Nat))) -> Nat -> Prop) _
+theorem EVEN_def : Eq EVEN (@epp ((Prod Nat (Prod Nat (Prod Nat Nat))) -> Nat -> Prop)
 (fun EVEN' : (Prod Nat (Prod Nat (Prod Nat Nat))) -> Nat -> Prop =>
   ∀ _2603 : Prod Nat (Prod Nat (Prod Nat Nat)), And (Eq (EVEN' _2603 (NUMERAL Nat.zero)) True)
   (∀ n : Nat, Eq (EVEN' _2603 (Nat.succ n)) (Not (EVEN' _2603 n))))
-(@prod_mk Nat (Prod Nat (Prod Nat Nat)) _ _
-  (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (Prod Nat Nat)
-  _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
-   (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat (Prod Nat (Prod Nat Nat))
+  (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (Prod Nat Nat) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))
+   (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
    (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))) := by
   unfold EVEN
   epsilon_align_total
@@ -1440,12 +1501,12 @@ def ODD := @Odd Nat _
 
 instance ODD_decidable (n : Nat) [h : Decidable (Odd n)] : Decidable (ODD n) := h
 
-theorem ODD_def : Eq ODD (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> Nat -> Prop) _
+theorem ODD_def : Eq ODD (@epp ((Prod Nat (Prod Nat Nat)) -> Nat -> Prop)
 (fun ODD' : (Prod Nat (Prod Nat Nat)) -> Nat -> Prop => ∀ _2607 : Prod Nat (Prod Nat Nat), And
   (Eq (ODD' _2607 (NUMERAL Nat.zero)) False)
   (∀ n : Nat, Eq (ODD' _2607 (Nat.succ n)) (Not (ODD' _2607 n))))
-(@prod_mk Nat (Prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
-  (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+(@prod_mk Nat (Prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
+  (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
   (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))) := by
   unfold ODD
   epsilon_align_total
@@ -1454,7 +1515,7 @@ theorem ODD_def : Eq ODD (@Classical.epsilon ((Prod Nat (Prod Nat Nat)) -> Nat -
 # well founded alignment
 -/
 
-def WF {α : Type*} [Nonempty α] := @WellFounded α
+def WF {α : NonemptyType} := @WellFounded α
 
 theorem well_founded_induction {α : Type*} {r : α → α → Prop} (hwf : WellFounded r) : ∀ P:α  -> Prop,
     (∀ x:α , (∀ y:α , r y x -> P y) -> P x) -> ∀ a:α, P a := by
@@ -1462,7 +1523,7 @@ theorem well_founded_induction {α : Type*} {r : α → α → Prop} (hwf : Well
   expose_names
   exact fun P a a_1 ↦ WellFounded.fixF a a_1 (h a_1)
 
-theorem WF_def {A : Type*} [Nonempty A] : Eq (@WF A _) (fun _6923 : A -> A -> Prop => ∀ P : A -> Prop, (∃ x : A, P x) -> ∃ x : A, And (P x) (∀ y : A, (_6923 y x) -> Not (P y))) := by
+theorem WF_def {A : NonemptyType} : Eq (@WF A) (fun _6923 : A -> A -> Prop => ∀ P : A -> Prop, (∃ x : A, P x) -> ∃ x : A, And (P x) (∀ y : A, (_6923 y x) -> Not (P y))) := by
   funext R;
   apply Eq.propIntro
   · intros h P h_ex
@@ -1506,8 +1567,8 @@ theorem WF_def {A : Type*} [Nonempty A] : Eq (@WF A _) (fun _6923 : A -> A -> Pr
 -/
 
 /-- A measure is a function to Nat that creates wf order by its inverse image -/
-noncomputable def MEASURE {A : Type*} [Nonempty A] : (A -> Nat) -> A -> A -> Prop := fun _8094 : A -> Nat => fun x : A => fun y : A => Nat.lt (_8094 x) (_8094 y)
-theorem MEASURE_def {A : Type*} [Nonempty A] : Eq (@MEASURE A _) (fun _8094 : A -> Nat => fun x : A => fun y : A => Nat.lt (_8094 x) (_8094 y)) := Eq.refl (@MEASURE A _)
+noncomputable def MEASURE {A : NonemptyType} : (A -> Nat) -> A -> A -> Prop := fun _8094 : A -> Nat => fun x : A => fun y : A => Nat.lt (_8094 x) (_8094 y)
+theorem MEASURE_def {A : NonemptyType} : Eq (@MEASURE A) (fun _8094 : A -> Nat => fun x : A => fun y : A => Nat.lt (_8094 x) (_8094 y)) := Eq.refl (@MEASURE A)
 
 /-!
 # NUMPAIR
@@ -1576,10 +1637,10 @@ theorem NUMPAIR_nonzero x y : NUMPAIR x y ≠ 0 := by
 # NUMFST and NUMSND. Inverse of NUMPAIR
 -/
 
-theorem INJ_INVERSE2 {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] :
+theorem INJ_INVERSE2 {A B C : NonemptyType} :
 ∀ P : A -> B -> C, (∀ x1 : A, ∀ y1 : B, ∀ x2 : A, ∀ y2 : B, ((P x1 y1) = (P x2 y2)) = ((x1 = x2) ∧ (y1 = y2))) -> ∃ X : C -> A, ∃ Y : C -> B, ∀ x : A, ∀ y : B, ((X (P x y)) = x) /\ ((Y (P x y)) = y) := by
   intros f h
-  refine ⟨fun z => Classical.epsilon (fun x => ∃ y, f x y = z), fun z => Classical.epsilon (fun y => ∃ x, f x y = z),?_⟩
+  refine ⟨fun z => epp (fun x => ∃ y, f x y = z), fun z => epp (fun y => ∃ x, f x y = z),?_⟩
   intros a b
   constructor <;> simp only <;> symm <;> apply align_epsilon
   · exact ⟨b, by rfl⟩
@@ -1595,12 +1656,12 @@ theorem INJ_INVERSE2 {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] :
 
 def NUMFST0_pred := fun X : Nat -> Nat => ∃ Y : Nat -> Nat, ∀ x : Nat, ∀ y : Nat, ((X (NUMPAIR x y)) = x) ∧ ((Y (NUMPAIR x y)) = y)
 
-noncomputable def NUMFST0 := Classical.epsilon NUMFST0_pred
+noncomputable def NUMFST0 := epp NUMFST0_pred
 
 theorem NUMFST0_NUMPAIR x y : NUMFST0 (NUMPAIR x y) = x := by
   obtain ⟨f,⟨s,h⟩⟩ := (INJ_INVERSE2 NUMPAIR NUMPAIR_INJ)
   have h_i : ∃ q, NUMFST0_pred q := ⟨f,s,by assumption⟩
-  generalize Classical.epsilon_spec h_i = a
+  generalize epp_spec h_i = a
   revert a
   unfold NUMFST0_pred
   rintro ⟨s', h'⟩
@@ -1609,12 +1670,12 @@ theorem NUMFST0_NUMPAIR x y : NUMFST0 (NUMPAIR x y) = x := by
 
 def NUMSND0_pred := fun Y : Nat -> Nat => ∃ X : Nat -> Nat, ∀ x : Nat, ∀ y : Nat, ((X (NUMPAIR x y)) = x) ∧ ((Y (NUMPAIR x y)) = y)
 
-noncomputable def NUMSND0 := Classical.epsilon NUMSND0_pred
+noncomputable def NUMSND0 := epp NUMSND0_pred
 
 theorem NUMSND0_NUMPAIR x y : NUMSND0 (NUMPAIR x y) = y := by
   obtain ⟨f,⟨s,h⟩⟩ := (INJ_INVERSE2 NUMPAIR NUMPAIR_INJ)
   have h_i : ∃ q, NUMSND0_pred q := ⟨s,f,by assumption⟩
-  generalize Classical.epsilon_spec h_i = a
+  generalize epp_spec h_i = a
   revert a
   unfold NUMSND0_pred
   rintro ⟨s', h'⟩
@@ -1622,14 +1683,13 @@ theorem NUMSND0_NUMPAIR x y : NUMSND0 (NUMPAIR x y) = y := by
   assumption
 
 noncomputable def NUMFST : Nat -> Nat :=
-  @Classical.epsilon
+  @epp
     ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat)
-    _
     (fun X : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat =>
       ∀ _17503 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))),
-       ∃ Y : Nat -> Nat, ∀ x : Nat, ∀ y : Nat, And (Eq (X _17503 (NUMPAIR x y)) x) (Eq (Y (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))
+       ∃ Y : Nat -> Nat, ∀ x : Nat, ∀ y : Nat, And (Eq (X _17503 (NUMPAIR x y)) x) (Eq (Y (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))
 
-theorem NUMFST_def : Eq NUMFST (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat) _ (fun X : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat => ∀ _17503 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), ∃ Y : Nat -> Nat, ∀ x : Nat, ∀ y : Nat, And (Eq (X _17503 (NUMPAIR x y)) x) (Eq (Y (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))) := Eq.refl NUMFST
+theorem NUMFST_def : Eq NUMFST (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat) (fun X : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat => ∀ _17503 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), ∃ Y : Nat -> Nat, ∀ x : Nat, ∀ y : Nat, And (Eq (X _17503 (NUMPAIR x y)) x) (Eq (Y (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))) := Eq.refl NUMFST
 
 theorem NUMFST_NUMPAIR : ∀ x y, NUMFST (NUMPAIR x y) = x := by
   intros x y
@@ -1649,11 +1709,11 @@ theorem NUMFST_NUMPAIR : ∀ x y, NUMFST (NUMPAIR x y) = x := by
   set Q := fun X : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ → ℕ → ℕ ↦
         ∀ (_17503 : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ),
           ∃ Y : ℕ → ℕ, ∀ (x y : ℕ), X _17503 (NUMPAIR x y) = x ∧ Y (NUMPAIR x y) = y
-  set fst := Classical.epsilon (fun X : (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) → ℕ → ℕ ↦
+  set fst := epp (fun X : (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) → ℕ → ℕ ↦
         ∀ (_17503 : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ),
           ∃ Y : ℕ → ℕ, ∀ (x y : ℕ), X _17503 (NUMPAIR x y) = x ∧ Y (NUMPAIR x y) = y)
   have h : ∃ x, Q x := by unfold Q ; refine ⟨fun _ => NUMFST0, ?_⟩ ; simp only [forall_const] ; exists NUMSND0 ; intros x y ; rw[NUMFST0_NUMPAIR, NUMSND0_NUMPAIR] ; trivial
-  have h_spec := Classical.epsilon_spec h
+  have h_spec := epp_spec h
   change (Q fst) at h_spec
   obtain ⟨s, j⟩ := h_spec A
   obtain ⟨j1, j2⟩ := j x y
@@ -1661,20 +1721,20 @@ theorem NUMFST_NUMPAIR : ∀ x y, NUMFST (NUMPAIR x y) = x := by
 
 def NUMSND1_pred := fun Y : ℕ -> ℕ => forall x : ℕ, forall y : ℕ, ((NUMFST (NUMPAIR x y)) = x) ∧ ((Y (NUMPAIR x y)) = y)
 
-noncomputable def NUMSND1 := Classical.epsilon NUMSND1_pred
+noncomputable def NUMSND1 := epp NUMSND1_pred
 
 theorem NUMSND1_NUMPAIR x y : NUMSND1 (NUMPAIR x y) = y := by
   obtain ⟨f,⟨s,h⟩⟩ := (INJ_INVERSE2 NUMPAIR NUMPAIR_INJ)
   have h_i : ∃ q, NUMSND1_pred q := ⟨s, by unfold NUMSND1_pred ; intros x' y' ; rw[NUMFST_NUMPAIR] ; obtain ⟨h1, h2⟩ := h x' y' ; simp_all only [and_self]⟩
-  generalize Classical.epsilon_spec h_i = a
+  generalize epp_spec h_i = a
   revert a
   unfold NUMSND1_pred
   intro j
   obtain ⟨j1, j2⟩ := (j x y)
   assumption
 
-noncomputable def NUMSND : Nat -> Nat := @Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat) _ (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat => ∀ _17504 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), ∀ x : Nat, ∀ y : Nat, And (Eq (NUMFST (NUMPAIR x y)) x) (Eq (Y _17504 (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))
-theorem NUMSND_def : Eq NUMSND (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat) _ (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat => ∀ _17504 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), ∀ x : Nat, ∀ y : Nat, And (Eq (NUMFST (NUMPAIR x y)) x) (Eq (Y _17504 (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := Eq.refl NUMSND
+noncomputable def NUMSND : Nat -> Nat := @epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat) (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat => ∀ _17504 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), ∀ x : Nat, ∀ y : Nat, And (Eq (NUMFST (NUMPAIR x y)) x) (Eq (Y _17504 (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))
+theorem NUMSND_def : Eq NUMSND (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat) (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> Nat -> Nat => ∀ _17504 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), ∀ x : Nat, ∀ y : Nat, And (Eq (NUMFST (NUMPAIR x y)) x) (Eq (Y _17504 (NUMPAIR x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := Eq.refl NUMSND
 
 theorem NUMSND_NUMPAIR x y : NUMSND (NUMPAIR x y) = y := by
   unfold NUMSND prod
@@ -1691,9 +1751,9 @@ theorem NUMSND_NUMPAIR x y : NUMSND (NUMPAIR x y) = y := by
               (prod_mk (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))
                 (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))) = A
   set Q := (fun Y : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ → ℕ → ℕ ↦ ∀ (_17504 : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ) (x y : ℕ), NUMFST (NUMPAIR x y) = x ∧ Y _17504 (NUMPAIR x y) = y)
-  set snd := Classical.epsilon Q
+  set snd := epp Q
   have h : ∃ x, Q x := by unfold Q ; refine ⟨fun _ => NUMSND1, ?_⟩ ; simp only [forall_const] ; intros x y ; rw[NUMFST_NUMPAIR, NUMSND1_NUMPAIR] ; trivial
-  have h_spec := Classical.epsilon_spec h
+  have h_spec := epp_spec h
   change (Q snd) at h_spec
   obtain ⟨h1, h2⟩ := h_spec A x y
   assumption
@@ -1707,78 +1767,78 @@ A bijection between Bool × Nat and Nat.
 
 `NUMSUM(b,n) := if b then 2n+1 else 2n`
 -/
-noncomputable def NUMSUM : Prop -> Nat -> Nat := fun _17505 : Prop => fun _17506 : Nat => @COND Nat _ _17505 (Nat.succ (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)) (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)
-theorem NUMSUM_def : Eq NUMSUM (fun _17505 : Prop => fun _17506 : Nat => @COND Nat _ _17505 (Nat.succ (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)) (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)) := Eq.refl NUMSUM
-noncomputable def NUMLEFT : Nat -> Prop := @Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop) _ (fun X : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop => ∀ _17535 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∃ Y : Nat -> Nat, ∀ x : Prop, ∀ y : Nat, And (Eq (X _17535 (NUMSUM x y)) x) (Eq (Y (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))))
-theorem NUMLEFT_def : Eq NUMLEFT (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop) _ (fun X : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop => ∀ _17535 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∃ Y : Nat -> Nat, ∀ x : Prop, ∀ y : Nat, And (Eq (X _17535 (NUMSUM x y)) x) (Eq (Y (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))))) := Eq.refl NUMLEFT
-noncomputable def NUMRIGHT : Nat -> Nat := @Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat) _ (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat => ∀ _17536 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), ∀ x : Prop, ∀ y : Nat, And (Eq (NUMLEFT (NUMSUM x y)) x) (Eq (Y _17536 (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))))
-theorem NUMRIGHT_def : Eq NUMRIGHT (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat) _ (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat => ∀ _17536 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), ∀ x : Prop, ∀ y : Nat, And (Eq (NUMLEFT (NUMSUM x y)) x) (Eq (Y _17536 (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))))) := Eq.refl NUMRIGHT
+noncomputable def NUMSUM : Prop -> Nat -> Nat := fun _17505 : Prop => fun _17506 : Nat => @COND Nat _17505 (Nat.succ (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)) (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)
+theorem NUMSUM_def : Eq NUMSUM (fun _17505 : Prop => fun _17506 : Nat => @COND Nat _17505 (Nat.succ (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)) (Nat.mul (NUMERAL (BIT0 (BIT1 Nat.zero))) _17506)) := Eq.refl NUMSUM
+noncomputable def NUMLEFT : Nat -> Prop := @epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop) (fun X : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop => ∀ _17535 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∃ Y : Nat -> Nat, ∀ x : Prop, ∀ y : Nat, And (Eq (X _17535 (NUMSUM x y)) x) (Eq (Y (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))))
+theorem NUMLEFT_def : Eq NUMLEFT (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop) (fun X : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> Nat -> Prop => ∀ _17535 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∃ Y : Nat -> Nat, ∀ x : Prop, ∀ y : Nat, And (Eq (X _17535 (NUMSUM x y)) x) (Eq (Y (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))))) := Eq.refl NUMLEFT
+noncomputable def NUMRIGHT : Nat -> Nat := @epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat) (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat => ∀ _17536 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), ∀ x : Prop, ∀ y : Nat, And (Eq (NUMLEFT (NUMSUM x y)) x) (Eq (Y _17536 (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))))
+theorem NUMRIGHT_def : Eq NUMRIGHT (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat) (fun Y : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Nat -> Nat => ∀ _17536 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), ∀ x : Prop, ∀ y : Nat, And (Eq (NUMLEFT (NUMSUM x y)) x) (Eq (Y _17536 (NUMSUM x y)) y)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))))) := Eq.refl NUMRIGHT
 
 /-!
 # RECSPACE alignment
 -/
 
-noncomputable def INJN {A : Type*} [Nonempty A] : Nat -> Nat -> A -> Prop := fun _17537 : Nat => fun n : Nat => fun a : A => Eq n _17537
+noncomputable def INJN {A : NonemptyType} : Nat -> Nat -> A -> Prop := fun _17537 : Nat => fun n : Nat => fun a : A => Eq n _17537
 
-theorem INJN_def {A : Type*} [Nonempty A] : Eq (@INJN A _) (fun _17537 : Nat => fun n : Nat => fun a : A => Eq n _17537) := Eq.refl (@INJN A _)
+theorem INJN_def {A : NonemptyType} : Eq (@INJN A) (fun _17537 : Nat => fun n : Nat => fun a : A => Eq n _17537) := Eq.refl (@INJN A)
 
-noncomputable def INJA {A : Type*} [Nonempty A] : A -> Nat -> A -> Prop := fun _17542 : A => fun n : Nat => fun b : A => Eq b _17542
+noncomputable def INJA {A : NonemptyType} : A -> Nat -> A -> Prop := fun _17542 : A => fun n : Nat => fun b : A => Eq b _17542
 
-theorem INJA_def {A : Type*} [Nonempty A] : Eq (@INJA A _) (fun _17542 : A => fun n : Nat => fun b : A => Eq b _17542) := Eq.refl (@INJA A _)
+theorem INJA_def {A : NonemptyType} : Eq (@INJA A) (fun _17542 : A => fun n : Nat => fun b : A => Eq b _17542) := Eq.refl (@INJA A)
 
-noncomputable def INJF {A : Type*} [Nonempty A] : (Nat -> Nat -> A -> Prop) -> Nat -> A -> Prop := fun _17549 : Nat -> Nat -> A -> Prop => fun n : Nat => _17549 (NUMFST n) (NUMSND n)
+noncomputable def INJF {A : NonemptyType} : (Nat -> Nat -> A -> Prop) -> Nat -> A -> Prop := fun _17549 : Nat -> Nat -> A -> Prop => fun n : Nat => _17549 (NUMFST n) (NUMSND n)
 
-theorem INJF_def {A : Type*} [Nonempty A] : Eq (@INJF A _) (fun _17549 : Nat -> Nat -> A -> Prop => fun n : Nat => _17549 (NUMFST n) (NUMSND n)) := Eq.refl (@INJF A _)
+theorem INJF_def {A : NonemptyType} : Eq (@INJF A) (fun _17549 : Nat -> Nat -> A -> Prop => fun n : Nat => _17549 (NUMFST n) (NUMSND n)) := Eq.refl (@INJF A)
 
-noncomputable def INJP {A : Type*} [Nonempty A] : (Nat -> A -> Prop) -> (Nat -> A -> Prop) -> Nat -> A -> Prop := fun _17554 : Nat -> A -> Prop => fun _17555 : Nat -> A -> Prop => fun n : Nat => fun a : A => @COND Prop _ (NUMLEFT n) (_17554 (NUMRIGHT n) a) (_17555 (NUMRIGHT n) a)
+noncomputable def INJP {A : NonemptyType} : (Nat -> A -> Prop) -> (Nat -> A -> Prop) -> Nat -> A -> Prop := fun _17554 : Nat -> A -> Prop => fun _17555 : Nat -> A -> Prop => fun n : Nat => fun a : A => @COND Prop (NUMLEFT n) (_17554 (NUMRIGHT n) a) (_17555 (NUMRIGHT n) a)
 
-theorem INJP_def {A : Type*} [Nonempty A] : Eq (@INJP A _) (fun _17554 : Nat -> A -> Prop => fun _17555 : Nat -> A -> Prop => fun n : Nat => fun a : A => @COND Prop _ (NUMLEFT n) (_17554 (NUMRIGHT n) a) (_17555 (NUMRIGHT n) a)) := Eq.refl (@INJP A _)
+theorem INJP_def {A : NonemptyType} : Eq (@INJP A) (fun _17554 : Nat -> A -> Prop => fun _17555 : Nat -> A -> Prop => fun n : Nat => fun a : A => @COND Prop (NUMLEFT n) (_17554 (NUMRIGHT n) a) (_17555 (NUMRIGHT n) a)) := Eq.refl (@INJP A)
 
-noncomputable def ZCONSTR {A : Type*} [Nonempty A] : Nat -> A -> (Nat -> Nat -> A -> Prop) -> Nat -> A -> Prop := fun _17566 : Nat => fun _17567 : A => fun _17568 : Nat -> Nat -> A -> Prop => @INJP A _ (@INJN A _ (Nat.succ _17566)) (@INJP A _ (@INJA A _ _17567) (@INJF A _ _17568))
+noncomputable def ZCONSTR {A : NonemptyType} : Nat -> A -> (Nat -> Nat -> A -> Prop) -> Nat -> A -> Prop := fun _17566 : Nat => fun _17567 : A => fun _17568 : Nat -> Nat -> A -> Prop => @INJP A (@INJN A (Nat.succ _17566)) (@INJP A (@INJA A _17567) (@INJF A _17568))
 
-theorem ZCONSTR_def {A : Type*} [Nonempty A] : Eq (@ZCONSTR A _) (fun _17566 : Nat => fun _17567 : A => fun _17568 : Nat -> Nat -> A -> Prop => @INJP A _ (@INJN A _ (Nat.succ _17566)) (@INJP A _ (@INJA A _ _17567) (@INJF A _ _17568))) := Eq.refl (@ZCONSTR A _)
+theorem ZCONSTR_def {A : NonemptyType} : Eq (@ZCONSTR A) (fun _17566 : Nat => fun _17567 : A => fun _17568 : Nat -> Nat -> A -> Prop => @INJP A (@INJN A (Nat.succ _17566)) (@INJP A (@INJA A _17567) (@INJF A _17568))) := Eq.refl (@ZCONSTR A)
 
-noncomputable def ZBOT {A : Type*} [Nonempty A] : Nat -> A -> Prop := @INJP A _ (@INJN A _ (NUMERAL Nat.zero)) (@Classical.epsilon (Nat -> A -> Prop) _ (fun z : Nat -> A -> Prop => True))
+noncomputable def ZBOT {A : NonemptyType} : Nat -> A -> Prop := @INJP A (@INJN A (NUMERAL Nat.zero)) (@epp (Nat -> A -> Prop) (fun z : Nat -> A -> Prop => True))
 
-theorem ZBOT_def {A : Type*} [Nonempty A] : Eq (@ZBOT A _) (@INJP A _ (@INJN A _ (NUMERAL Nat.zero)) (@Classical.epsilon (Nat -> A -> Prop) _ (fun z : Nat -> A -> Prop => True))) := Eq.refl (@ZBOT A _)
+theorem ZBOT_def {A : NonemptyType} : Eq (@ZBOT A) (@INJP A (@INJN A (NUMERAL Nat.zero)) (@epp (Nat -> A -> Prop) (fun z : Nat -> A -> Prop => True))) := Eq.refl (@ZBOT A)
 
 @[grind intro]
-inductive _ZRECSPACE {α : Type*} [Nonempty α] : (Nat -> α -> Prop) -> Prop
+inductive _ZRECSPACE {α : NonemptyType} : (Nat -> α -> Prop) -> Prop
 | ZRECSPACE0 : _ZRECSPACE ZBOT
 | ZRECSPACE1 c i r : (forall n, _ZRECSPACE (r n)) -> _ZRECSPACE (ZCONSTR c i r)
 
 open _ZRECSPACE
 
-def ZRECSPACE {α : Type*} [Nonempty α] := @_ZRECSPACE α _
+def ZRECSPACE {α : NonemptyType} := @_ZRECSPACE α
 
-theorem ZRECSPACE_def {A : Type*} [Nonempty A] : Eq (@ZRECSPACE A _) (fun a : Nat -> A -> Prop => ∀ ZRECSPACE' : (Nat -> A -> Prop) -> Prop, (∀ a' : Nat -> A -> Prop, (Or (Eq a' (@ZBOT A _)) (∃ c : Nat, ∃ i : A, ∃ r : Nat -> Nat -> A -> Prop, And (Eq a' (@ZCONSTR A _ c i r)) (∀ n : Nat, ZRECSPACE' (r n)))) -> ZRECSPACE' a') -> ZRECSPACE' a) := by
+theorem ZRECSPACE_def {A : NonemptyType} : Eq (@ZRECSPACE A) (fun a : Nat -> A -> Prop => ∀ ZRECSPACE' : (Nat -> A -> Prop) -> Prop, (∀ a' : Nat -> A -> Prop, (Or (Eq a' (@ZBOT A)) (∃ c : Nat, ∃ i : A, ∃ r : Nat -> Nat -> A -> Prop, And (Eq a' (@ZCONSTR A c i r)) (∀ n : Nat, ZRECSPACE' (r n)))) -> ZRECSPACE' a') -> ZRECSPACE' a) := by
   unfold ZRECSPACE
   ind_align
 
-def recspace := fun (α : Type*) [Nonempty α] => SUBTYPE (@ZRECSPACE0 α _)
+def recspace := fun (α : NonemptyType) => SUBTYPE (@ZRECSPACE0 α)
 
-instance (α : Type*) [Nonempty α] : Nonempty (recspace α) := instNonemptySUBTYPE (@ZRECSPACE0 α _)
+instance (α : NonemptyType) : Nonempty (recspace α) := instNonemptySUBTYPE (@ZRECSPACE0 α)
 
-def _dest_rec {α : Type*} [Nonempty α] : (recspace α) -> Nat -> α -> Prop :=
+def _dest_rec {α : NonemptyType} : (recspace α) -> Nat -> α -> Prop :=
   fun A => dest _ A
 
-noncomputable def _mk_rec {α : Type*} [Nonempty α] : (Nat -> α -> Prop) -> recspace α :=
+noncomputable def _mk_rec {α : NonemptyType} : (Nat -> α -> Prop) -> recspace α :=
   fun A => mk _ A
 
-noncomputable def BOTTOM {A : Type*} [Nonempty A] : recspace A := @_mk_rec A _ (@ZBOT A _)
+noncomputable def BOTTOM {A : NonemptyType} : recspace A := @_mk_rec A (@ZBOT A)
 
-theorem BOTTOM_def {A : Type*} [Nonempty A] : Eq (@BOTTOM A _) (@_mk_rec A _ (@ZBOT A _)) := Eq.refl (@BOTTOM A _)
+theorem BOTTOM_def {A : NonemptyType} : Eq (@BOTTOM A) (@_mk_rec A (@ZBOT A)) := Eq.refl (@BOTTOM A)
 
-noncomputable def CONSTR {A : Type*} [Nonempty A] : Nat -> A -> (Nat -> recspace A) -> recspace A := fun _17591 : Nat => fun _17592 : A => fun _17593 : Nat -> recspace A => @_mk_rec A _ (@ZCONSTR A _ _17591 _17592 (fun n : Nat => @_dest_rec A _ (_17593 n)))
+noncomputable def CONSTR {A : NonemptyType} : Nat -> A -> (Nat -> recspace A) -> recspace A := fun _17591 : Nat => fun _17592 : A => fun _17593 : Nat -> recspace A => @_mk_rec A (@ZCONSTR A _17591 _17592 (fun n : Nat => @_dest_rec A (_17593 n)))
 
-theorem CONSTR_def {A : Type*} [Nonempty A] : Eq (@CONSTR A _) (fun _17591 : Nat => fun _17592 : A => fun _17593 : Nat -> recspace A => @_mk_rec A _ (@ZCONSTR A _ _17591 _17592 (fun n : Nat => @_dest_rec A _ (_17593 n)))) := Eq.refl (@CONSTR A _)
+theorem CONSTR_def {A : NonemptyType} : Eq (@CONSTR A) (fun _17591 : Nat => fun _17592 : A => fun _17593 : Nat -> recspace A => @_mk_rec A (@ZCONSTR A _17591 _17592 (fun n : Nat => @_dest_rec A (_17593 n)))) := Eq.refl (@CONSTR A)
 
-theorem axiom_9 : ∀ {A : Type*} [Nonempty A] (a : recspace A), Eq (@_mk_rec A _ (@_dest_rec A _ a)) a := by
-  intros α _ a
+theorem axiom_9 : ∀ {A : NonemptyType} (a : recspace A), Eq (@_mk_rec A (@_dest_rec A a)) a := by
+  intros α a
   apply mk_dest
 
-theorem axiom_10 : ∀ {A : Type*} [Nonempty A] (r : Nat -> A -> Prop), Eq (@ZRECSPACE A _ r) (Eq (@_dest_rec A _ (@_mk_rec A _ r)) r) := by
-  intros α _ r
+theorem axiom_10 : ∀ {A : NonemptyType} (r : Nat -> A -> Prop), Eq (@ZRECSPACE A r) (Eq (@_dest_rec A (@_mk_rec A r)) r) := by
+  intros α r
   apply dest_mk
 
 theorem NUMSUM_INJ (b1 : Prop) (x1 : Nat) (b2 : Prop) (x2 : Nat) : (NUMSUM b1 x1 = NUMSUM b2 x2) = (b1 = b2 ∧ x1 = x2) := by
@@ -1808,18 +1868,18 @@ theorem NUMLEFT_NUMSUM : ∀ b x, NUMLEFT (NUMSUM b x) = b := by
       ∃ Y : Nat -> Nat, ∀ x : Prop, ∀ y : Nat,
         And (Eq (X _17535 (NUMSUM x y)) x) (Eq (Y (NUMSUM x y)) y)
   have hP : ∃ X, P X := by
-    refine ⟨fun _ n => Classical.epsilon (fun b' => ∃ x', NUMSUM b' x' = n), ?_⟩
+    refine ⟨fun _ n => epp (fun b' => ∃ x', NUMSUM b' x' = n), ?_⟩
     intro _
-    refine ⟨fun n => Classical.epsilon (fun x' => ∃ b', NUMSUM b' x' = n), ?_⟩
+    refine ⟨fun n => epp (fun x' => ∃ b', NUMSUM b' x' = n), ?_⟩
     intros b x
     refine ⟨?_, ?_⟩
     · have h_ex : ∃ b', ∃ x', NUMSUM b' x' = NUMSUM b x := ⟨b, x, rfl⟩
-      obtain ⟨x', h_eq⟩ := Classical.epsilon_spec h_ex
+      obtain ⟨x', h_eq⟩ := epp_spec h_ex
       exact ((Iff.of_eq (NUMSUM_INJ _ _ _ _)).1 h_eq).1
     · have h_ex : ∃ x', ∃ b', NUMSUM b' x' = NUMSUM b x := ⟨x, b, rfl⟩
-      obtain ⟨b', h_eq⟩ := Classical.epsilon_spec h_ex
+      obtain ⟨b', h_eq⟩ := epp_spec h_ex
       exact ((Iff.of_eq (NUMSUM_INJ _ _ _ _)).1 h_eq).2
-  have h_NUMLEFT : P (Classical.epsilon P) := Classical.epsilon_spec hP
+  have h_NUMLEFT : P (epp P) := epp_spec hP
   obtain ⟨_Y, hY⟩ := h_NUMLEFT _
   exact (hY b x).1
 
@@ -1830,16 +1890,16 @@ theorem NUMRIGHT_NUMSUM : ∀ b x, NUMRIGHT (NUMSUM b x) = x := by
       ∀ x : Prop, ∀ y : Nat,
         And (Eq (NUMLEFT (NUMSUM x y)) x) (Eq (Y _17536 (NUMSUM x y)) y)
   have hP : ∃ Y, P Y := by
-    refine ⟨fun _ n => Classical.epsilon (fun x' => ∃ b', NUMSUM b' x' = n), ?_⟩
+    refine ⟨fun _ n => epp (fun x' => ∃ b', NUMSUM b' x' = n), ?_⟩
     intros _ b x
     refine ⟨NUMLEFT_NUMSUM b x, ?_⟩
     have h_ex : ∃ x', ∃ b', NUMSUM b' x' = NUMSUM b x := ⟨x, b, rfl⟩
-    obtain ⟨b', h_eq⟩ := Classical.epsilon_spec h_ex
+    obtain ⟨b', h_eq⟩ := epp_spec h_ex
     exact ((Iff.of_eq (NUMSUM_INJ _ _ _ _)).1 h_eq).2
-  have h_NUMRIGHT : P (Classical.epsilon P) := Classical.epsilon_spec hP
+  have h_NUMRIGHT : P (epp P) := epp_spec hP
   exact (h_NUMRIGHT _ b x).2
 
-theorem INJN_INJ {A : Type*} [Nonempty A] : ∀ n1 n2 : Nat, ((@INJN A _ n1) = (@INJN A _ n2)) = (n1 = n2) := by
+theorem INJN_INJ {A : NonemptyType} : ∀ n1 n2 : Nat, ((@INJN A n1) = (@INJN A n2)) = (n1 = n2) := by
   intros n1 n2
   apply Eq.propIntro <;> intro h
   · unfold INJN at h
@@ -1849,7 +1909,7 @@ theorem INJN_INJ {A : Type*} [Nonempty A] : ∀ n1 n2 : Nat, ((@INJN A _ n1) = (
     exact h_2
   · rw[h]
 
-theorem INJA_INJ {A : Type*} [Nonempty A] : ∀ (a1 a2 : A), ((@INJA A _ a1) = (@INJA A _ a2)) = (a1 = a2) := by
+theorem INJA_INJ {A : NonemptyType} : ∀ (a1 a2 : A), ((@INJA A a1) = (@INJA A a2)) = (a1 = a2) := by
   intros a1 a2
   apply Eq.propIntro <;> intro h
   · unfold INJA at h
@@ -1858,9 +1918,9 @@ theorem INJA_INJ {A : Type*} [Nonempty A] : ∀ (a1 a2 : A), ((@INJA A _ a1) = (
     exact h_1
   · rw[h]
 
-theorem INJF_INJ {A : Type*} [Nonempty A] :
+theorem INJF_INJ {A : NonemptyType} :
     ∀ f1 f2 : Nat → Nat → A → Prop,
-      (@INJF A _ f1 = @INJF A _ f2) = (f1 = f2) := by
+      (@INJF A f1 = @INJF A f2) = (f1 = f2) := by
   intro f1 f2; apply Eq.propIntro
   · intro e; funext x y a
     have h := congrFun (congrFun e (NUMPAIR x y)) a
@@ -1869,9 +1929,9 @@ theorem INJF_INJ {A : Type*} [Nonempty A] :
     exact h
   · intro e; subst e; rfl
 
-theorem INJP_INJ {A : Type*} [Nonempty A] :
+theorem INJP_INJ {A : NonemptyType} :
     ∀ f1 f1' f2 f2' : Nat → A → Prop,
-      (@INJP A _ f1 f2 = @INJP A _ f1' f2') = (f1 = f1' ∧ f2 = f2') := by
+      (@INJP A f1 f2 = @INJP A f1' f2') = (f1 = f1' ∧ f2 = f2') := by
   intro f1 f1' f2 f2'; apply Eq.propIntro
   · intro e; constructor
     · funext x a
@@ -1886,9 +1946,8 @@ theorem INJP_INJ {A : Type*} [Nonempty A] :
       exact h
   · intro ⟨e1, e2⟩; subst e1; subst e2; rfl
 
-theorem ZCONSTR_INJ {A : Type*} [Nonempty A]
-    {c1 c2 : Nat} {i1 i2 : A} {r1 r2 : Nat → Nat → A → Prop} :
-    @ZCONSTR A _ c1 i1 r1 = ZCONSTR c2 i2 r2 → c1 = c2 ∧ i1 = i2 ∧ r1 = r2 := by
+theorem ZCONSTR_INJ {A : NonemptyType} {c1 c2 : Nat} {i1 i2 : A} {r1 r2 : Nat → Nat → A → Prop} :
+    @ZCONSTR A c1 i1 r1 = ZCONSTR c2 i2 r2 → c1 = c2 ∧ i1 = i2 ∧ r1 = r2 := by
   unfold ZCONSTR; intro e
   rw [INJP_INJ] at e; obtain ⟨e1, e2⟩ := e
   rw [INJN_INJ] at e1
@@ -1896,27 +1955,27 @@ theorem ZCONSTR_INJ {A : Type*} [Nonempty A]
   rw [INJA_INJ] at e2a; rw [INJF_INJ] at e3
   exact ⟨Nat.succ_injective e1, e2a, e3⟩
 
-theorem MK_REC_INJ {A : Type*} [Nonempty A] :
+theorem MK_REC_INJ {A : NonemptyType} :
     ∀ x y : Nat → A → Prop,
-      @_mk_rec A _ x = @_mk_rec A _ y →
-      (@ZRECSPACE A _ x ∧ @ZRECSPACE A _ y) → x = y := by
+      @_mk_rec A x = @_mk_rec A y →
+      (@ZRECSPACE A x ∧ @ZRECSPACE A y) → x = y := by
   intro x y e ⟨hx, hy⟩
   rw [axiom_10] at hx; rw [axiom_10] at hy
   rw [← hx, ← hy]; congr 1
 
-theorem CONSTR_INJ {A : Type*} [Nonempty A] :
+theorem CONSTR_INJ {A : NonemptyType} :
     ∀ c1 : Nat, ∀ i1 : A, ∀ r1 : Nat → recspace A,
     ∀ c2 : Nat, ∀ i2 : A, ∀ r2 : Nat → recspace A,
-      (@CONSTR A _ c1 i1 r1 = @CONSTR A _ c2 i2 r2) =
+      (@CONSTR A c1 i1 r1 = @CONSTR A c2 i2 r2) =
       (c1 = c2 ∧ i1 = i2 ∧ r1 = r2) := by
   intro c1 i1 r1 c2 i2 r2; apply Eq.propIntro
   · unfold CONSTR; intro e
     have e' := (MK_REC_INJ _ _ e)
     have h_aux := ZCONSTR c1 i1 (fun n ↦ _dest_rec (r1 n))
-    have h_ZR1 : @ZRECSPACE A _ (@ZCONSTR A _ c1 i1 (fun n => @_dest_rec A _ (r1 n))) := by
+    have h_ZR1 : @ZRECSPACE A (@ZCONSTR A c1 i1 (fun n => @_dest_rec A (r1 n))) := by
       apply _ZRECSPACE.ZRECSPACE1
       intro n; exact (r1 n).property
-    have h_ZR2 : @ZRECSPACE A _ (@ZCONSTR A _ c2 i2 (fun n => @_dest_rec A _ (r2 n))) := by
+    have h_ZR2 : @ZRECSPACE A (@ZCONSTR A c2 i2 (fun n => @_dest_rec A (r2 n))) := by
       apply _ZRECSPACE.ZRECSPACE1
       intro n; exact (r2 n).property
     have e' := MK_REC_INJ _ _ e ⟨h_ZR1, h_ZR2⟩
@@ -1933,9 +1992,9 @@ theorem Nodd_double (n : Nat) : Odd (2 * n) = false := by
 theorem Neven_double (n : Nat) : Even (2 * n) = true := by
   simp only [even_two, Even.mul_right]
 
-noncomputable def FNIL {A : Type*} [Nonempty A] : Nat -> A := fun _17624 : Nat => @Classical.epsilon A _ (fun x : A => True)
+noncomputable def FNIL {A : NonemptyType} : Nat -> A := fun _17624 : Nat => @epp A (fun x : A => True)
 
-theorem FNIL_def {A : Type*} [Nonempty A] : Eq (@FNIL A _) (fun _17624 : Nat => @Classical.epsilon A _ (fun x : A => True)) := Eq.refl (@FNIL A _)
+theorem FNIL_def {A : NonemptyType} : Eq (@FNIL A) (fun _17624 : Nat => @epp A (fun x : A => True)) := Eq.refl (@FNIL A)
 
 /-!
 # CHAR Type alignment
@@ -1947,7 +2006,7 @@ axiom _mk_char : (recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Pro
 axiom _dest_char : CHAR -> recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))))
 
 axiom axiom_17 : ∀ (a : CHAR), Eq (_mk_char (_dest_char a)) a
-axiom axiom_18 : ∀ (r : recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))))), Eq ((fun a : recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) => ∀ char' : (recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))))) -> Prop, (∀ a' : recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))), (∃ a0 : Prop, ∃ a1 : Prop, ∃ a2 : Prop, ∃ a3 : Prop, ∃ a4 : Prop, ∃ a5 : Prop, ∃ a6 : Prop, ∃ a7 : Prop, Eq a' ((fun a0' : Prop => fun a1' : Prop => fun a2' : Prop => fun a3' : Prop => fun a4' : Prop => fun a5' : Prop => fun a6' : Prop => fun a7' : Prop => @CONSTR (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) _ (NUMERAL Nat.zero) (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))) _ _ a0' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))) _ _ a1' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))) _ _ a2' (@prod_mk Prop (prod Prop (prod Prop (prod Prop Prop))) _ _ a3' (@prod_mk Prop (prod Prop (prod Prop Prop)) _ _ a4' (@prod_mk Prop (prod Prop Prop) _ _ a5' (@prod_mk Prop Prop _ _ a6' a7'))))))) (fun n : Nat => @BOTTOM (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) _)) a0 a1 a2 a3 a4 a5 a6 a7)) -> char' a') -> char' a) r) (Eq (_dest_char (_mk_char r)) r)
+axiom axiom_18 : ∀ (r : recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))))), Eq ((fun a : recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) => ∀ char' : (recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))))) -> Prop, (∀ a' : recspace (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))), (∃ a0 : Prop, ∃ a1 : Prop, ∃ a2 : Prop, ∃ a3 : Prop, ∃ a4 : Prop, ∃ a5 : Prop, ∃ a6 : Prop, ∃ a7 : Prop, Eq a' ((fun a0' : Prop => fun a1' : Prop => fun a2' : Prop => fun a3' : Prop => fun a4' : Prop => fun a5' : Prop => fun a6' : Prop => fun a7' : Prop => @CONSTR (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))) (NUMERAL Nat.zero) (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))))) a0' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))) a1' (@prod_mk Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop)))) a2' (@prod_mk Prop (prod Prop (prod Prop (prod Prop Prop))) a3' (@prod_mk Prop (prod Prop (prod Prop Prop)) a4' (@prod_mk Prop (prod Prop Prop) a5' (@prod_mk Prop Prop a6' a7'))))))) (fun n : Nat => @BOTTOM (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop (prod Prop Prop))))))))) a0 a1 a2 a3 a4 a5 a6 a7)) -> char' a') -> char' a) r) (Eq (_dest_char (_mk_char r)) r)
 
 instance : Nonempty CHAR := ⟨_mk_char Classical.ofNonempty⟩
 
@@ -1955,24 +2014,24 @@ instance : Nonempty CHAR := ⟨_mk_char Classical.ofNonempty⟩
 # SUM Type ⊕ alignment
 -/
 
-def SUM (α β : Type*) [Nonempty α] [Nonempty β] := Sum α β
-@[simp] def INL {α β : Type*} [Nonempty α] [Nonempty β] := @Sum.inl α β
-@[simp] def INR {α β : Type*} [Nonempty α] [Nonempty β] := @Sum.inr α β
+def SUM (α β : NonemptyType) := Sum α β
+@[simp] def INL {α β : NonemptyType} := @Sum.inl α β
+@[simp] def INR {α β : NonemptyType} := @Sum.inr α β
 
-instance {A B : Type*} [h : Nonempty A] [Nonempty B] : Nonempty (SUM A B) := ⟨INL h.some⟩
+instance {A B : NonemptyType} : Nonempty (SUM A B) := ⟨INL el⟩
 
-theorem SUM_equiv {A B : Type*} [Nonempty A] [Nonempty B] : SUM A B = Sum A B := rfl
+theorem SUM_equiv {A B : NonemptyType} : SUM A B = Sum A B := rfl
 
-noncomputable def _dest_sum : forall {A B : Type*} [Nonempty A] [Nonempty B], SUM A B -> recspace (prod A B) :=
+noncomputable def _dest_sum : forall {A B : NonemptyType}, SUM A B -> recspace (prod A B) :=
 fun p => match p with
-| Sum.inl a => CONSTR (NUMERAL Nat.zero) (a, Classical.epsilon (fun _ => True)) (fun _ => BOTTOM)
-| Sum.inr b => CONSTR (Nat.succ (NUMERAL Nat.zero)) (Classical.epsilon (fun _ => True) , b) (fun _ => BOTTOM)
+| Sum.inl a => CONSTR (NUMERAL Nat.zero) (a, epp (fun _ => True)) (fun _ => BOTTOM)
+| Sum.inr b => CONSTR (Nat.succ (NUMERAL Nat.zero)) (epp (fun _ => True) , b) (fun _ => BOTTOM)
 
-noncomputable def _mk_sum : ∀ {α β : Type*} [Nonempty α] [Nonempty β], recspace (prod α β) -> SUM α β :=
-  fun f => Classical.epsilon (fun p => f = _dest_sum p)
+noncomputable def _mk_sum : ∀ {α β : NonemptyType}, recspace (prod α β) -> SUM α β :=
+  fun f => epp (fun p => f = _dest_sum p)
 
-theorem _dest_sum_inj : forall {A B : Type*} [Nonempty A] [Nonempty B] (f g : SUM A B), _dest_sum f = _dest_sum g -> f = g := by
-  intros A B _ _ f g h
+theorem _dest_sum_inj : forall {A B : NonemptyType} (f g : SUM A B), _dest_sum f = _dest_sum g -> f = g := by
+  intros A B f g h
   induction f <;> induction g <;> unfold _dest_sum at h <;> expose_names <;>
   simp_all only [Nat.zero_eq] <;> rw[CONSTR_INJ] at h
   · have h := congrArg (fun p => p.fst) (h.right.left) ; simp only at h
@@ -1982,21 +2041,21 @@ theorem _dest_sum_inj : forall {A B : Type*} [Nonempty A] [Nonempty B] (f g : SU
   · have h := congrArg (fun p => p.snd) (h.right.left) ; simp only at h
     rw[h]
 
-theorem axiom_11 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (a : SUM A B), Eq (@_mk_sum A B _ _ (@_dest_sum A B _ _ a)) a := by
-  intros A B _ _ a
+theorem axiom_11 : ∀ {A B : NonemptyType} (a : SUM A B), Eq (@_mk_sum A B (@_dest_sum A B a)) a := by
+  intros A B a
   unfold _mk_sum
   apply _dest_sum_inj
   symm
-  apply (@Classical.epsilon_spec (SUM A B) (fun p => _dest_sum a = _dest_sum p))
+  apply (@epp_spec (SUM A B) (fun p => _dest_sum a = _dest_sum p))
   exact ⟨a, by rfl⟩
 
-theorem axiom_12 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (r : recspace (prod A B)), Eq ((fun a : recspace (prod A B) => ∀ sum' : (recspace (prod A B)) -> Prop, (∀ a' : recspace (prod A B), (Or (∃ a'' : A, Eq a' ((fun a''' : A => @CONSTR (prod A B) _ (NUMERAL Nat.zero) (@prod_mk A B _ _ a''' (@Classical.epsilon B _ (fun v : B => True))) (fun n : Nat => @BOTTOM (prod A B) _)) a'')) (∃ a'' : B, Eq a' ((fun a''' : B => @CONSTR (prod A B) _ (Nat.succ (NUMERAL Nat.zero)) (@prod_mk A B _ _ (@Classical.epsilon A _ (fun v : A => True)) a''') (fun n : Nat => @BOTTOM (prod A B) _)) a''))) -> sum' a') -> sum' a) r) (Eq (@_dest_sum A B _ _ (@_mk_sum A B _ _ r)) r) := by
-  intros A B _ _ r
+theorem axiom_12 : ∀ {A B : NonemptyType} (r : recspace (prod A B)), Eq ((fun a : recspace (prod A B) => ∀ sum' : (recspace (prod A B)) -> Prop, (∀ a' : recspace (prod A B), (Or (∃ a'' : A, Eq a' ((fun a''' : A => @CONSTR (prod A B) (NUMERAL Nat.zero) (@prod_mk A B a''' (@epp B (fun v : B => True))) (fun n : Nat => @BOTTOM (prod A B))) a'')) (∃ a'' : B, Eq a' ((fun a''' : B => @CONSTR (prod A B) (Nat.succ (NUMERAL Nat.zero)) (@prod_mk A B (@epp A (fun v : A => True)) a''') (fun n : Nat => @BOTTOM (prod A B))) a''))) -> sum' a') -> sum' a) r) (Eq (@_dest_sum A B (@_mk_sum A B r)) r) := by
+  intros A B r
   simp only [Nat.zero_eq, Nat.succ_eq_add_one]
   apply Eq.propIntro <;> intro h
   · unfold _mk_sum
     symm
-    apply @Classical.epsilon_spec (SUM A B) (fun p => r = _dest_sum p)
+    apply @epp_spec (SUM A B) (fun p => r = _dest_sum p)
     apply (h (fun r : recspace (prod A B) => exists x : SUM A B, r = _dest_sum x))
     intros r' h_exists
     obtain ⟨a,h_1⟩ := h_exists
@@ -2014,7 +2073,7 @@ theorem axiom_12 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (r : recspace (pr
     · right
       exact ⟨val, rfl⟩
 
-theorem INL_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@INL A B _ _) (fun a : A => @_mk_sum A B _ _ ((fun a' : A => @CONSTR (prod A B) _ (NUMERAL Nat.zero) (@prod_mk A B _ _ a' (@Classical.epsilon B _ (fun v : B => True))) (fun n : Nat => @BOTTOM (prod A B) _)) a)) := by
+theorem INL_def {A B : NonemptyType} : Eq (@INL A B) (fun a : A => @_mk_sum A B ((fun a' : A => @CONSTR (prod A B) (NUMERAL Nat.zero) (@prod_mk A B a' (@epp B (fun v : B => True))) (fun n : Nat => @BOTTOM (prod A B))) a)) := by
   funext a;
   unfold _mk_sum INL _dest_sum
   apply align_epsilon
@@ -2027,7 +2086,7 @@ theorem INL_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@INL A B _ _) (fun
     unfold _dest_sum ; simp only [Nat.zero_eq, Nat.succ_eq_add_one]
     exact h1.symm
 
-theorem INR_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@INR A B _ _) (fun a : B => @_mk_sum A B _ _ ((fun a' : B => @CONSTR (prod A B) _ (Nat.succ (NUMERAL Nat.zero)) (@prod_mk A B _ _ (@Classical.epsilon A _ (fun v : A => True)) a') (fun n : Nat => @BOTTOM (prod A B) _)) a)) := by
+theorem INR_def {A B : NonemptyType} : Eq (@INR A B) (fun a : B => @_mk_sum A B ((fun a' : B => @CONSTR (prod A B) (Nat.succ (NUMERAL Nat.zero)) (@prod_mk A B (@epp A (fun v : A => True)) a') (fun n : Nat => @BOTTOM (prod A B))) a)) := by
   funext b;
   unfold _mk_sum INR _dest_sum
   apply align_epsilon
@@ -2040,27 +2099,27 @@ theorem INR_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@INR A B _ _) (fun
     unfold _dest_sum ; simp only [Nat.zero_eq, Nat.succ_eq_add_one]
     exact h1.symm
 
-noncomputable def OUTL_HOL {A B : Type*} [Nonempty A] [Nonempty B] := (@Classical.epsilon ((prod Nat (prod Nat (prod Nat Nat))) -> (SUM A B) -> A) _ (fun OUTL' :
+noncomputable def OUTL_HOL {A B : NonemptyType} := (@epp ((prod Nat (prod Nat (prod Nat Nat))) -> (SUM A B) -> A) (fun OUTL' :
 ((prod Nat (prod Nat (prod Nat Nat))) -> (SUM A B) -> A)
-=> ∀ _17649 : prod Nat (prod Nat (prod Nat Nat)), ∀ x : A, Eq (OUTL' _17649 (@INL A B _ _ x)) x)
-(@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))
+=> ∀ _17649 : prod Nat (prod Nat (prod Nat Nat)), ∀ x : A, Eq (OUTL' _17649 (@INL A B x)) x)
+(@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))
 
-noncomputable def OUTL {A B : Type*} [Nonempty A] [Nonempty B] : (SUM A B) -> A := fun S => match S with
+noncomputable def OUTL {A B : NonemptyType} : (SUM A B) -> A := fun S => match S with
 | Sum.inl a => a
 | Sum.inr b => OUTL_HOL (INR b)
 
-open Classical in theorem OUTL_def {A B : Type*} [Nonempty A] [Nonempty B] : (@OUTL A B _ _) = (@OUTL_HOL A B _ _) := by
+open Classical in theorem OUTL_def {A B : NonemptyType} : (@OUTL A B) = (@OUTL_HOL A B) := by
   unfold OUTL_HOL
   funext S
   epsilon_align_partial (fun S : SUM A B => ∃ b : B, S = INR b)
 
-noncomputable def OUTR_HOL {A B : Type*} [Nonempty A] [Nonempty B] : (SUM A B) -> B := @Classical.epsilon ((prod Nat (prod Nat (prod Nat Nat))) -> (SUM A B) -> B) _ (fun OUTR' : (prod Nat (prod Nat (prod Nat Nat))) -> (SUM A B) -> B => ∀ _17651 : prod Nat (prod Nat (prod Nat Nat)), ∀ y : B, Eq (OUTR' _17651 (@INR A B _ _ y)) y) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))
+noncomputable def OUTR_HOL {A B : NonemptyType} : (SUM A B) -> B := @epp ((prod Nat (prod Nat (prod Nat Nat))) -> (SUM A B) -> B) (fun OUTR' : (prod Nat (prod Nat (prod Nat Nat))) -> (SUM A B) -> B => ∀ _17651 : prod Nat (prod Nat (prod Nat Nat)), ∀ y : B, Eq (OUTR' _17651 (@INR A B y)) y) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))
 
-noncomputable def OUTR {A B : Type*} [Nonempty A] [Nonempty B] : (SUM A B) -> B := fun S => match S with
+noncomputable def OUTR {A B : NonemptyType} : (SUM A B) -> B := fun S => match S with
 | Sum.inl a => OUTR_HOL (INL a)
 | Sum.inr b => b
 
-theorem OUTR_def {A B : Type*} [h1 : Nonempty A] [h2 : Nonempty B] : (@OUTR A B _ _) = (@OUTR_HOL A B _ _) := by
+theorem OUTR_def {A B : NonemptyType} : (@OUTR A B) = (@OUTR_HOL A B) := by
   unfold OUTR_HOL
   funext S
   epsilon_align_partial (fun S : SUM A B => ∃ a : A, S = INL a)
@@ -2069,43 +2128,43 @@ theorem OUTR_def {A B : Type*} [h1 : Nonempty A] [h2 : Nonempty B] : (@OUTR A B 
 # Option Alignment
 -/
 
-noncomputable def _dest_option {A : Type*} [Nonempty A] : (Option A) -> recspace A := fun (o : Option A) => match o with
-| none => CONSTR (NUMERAL Nat.zero) (Classical.epsilon (fun _ => True)) (fun _ => BOTTOM)
+noncomputable def _dest_option {A : NonemptyType} : (Option A) -> recspace A := fun (o : Option A) => match o with
+| none => CONSTR (NUMERAL Nat.zero) (epp (fun _ => True)) (fun _ => BOTTOM)
 | some a => CONSTR (Nat.succ (NUMERAL Nat.zero)) a (fun _ => BOTTOM)
 
-def _mk_option_pred {A : Type*} [Nonempty A] (r : recspace A) : Option A -> Prop := fun o => _dest_option o = r
+def _mk_option_pred {A : NonemptyType} (r : recspace A) : Option A -> Prop := fun o => _dest_option o = r
 
-noncomputable def _mk_option {A : Type*} [Nonempty A] : (recspace A) -> Option A := fun r => Classical.epsilon (_mk_option_pred r)
+noncomputable def _mk_option {A : NonemptyType} : (recspace A) -> Option A := fun r => epp (_mk_option_pred r)
 
-theorem _dest_option_inj {A : Type*} [Nonempty A] (o1 o2 : Option A) : _dest_option o1 = _dest_option o2 → o1 = o2 :=
-  fun h => (by induction o1 <;> induction o2 <;> delta _dest_option at * <;> simp_all <;> rw [(@CONSTR_INJ A _)] at h <;> simp_all)
+theorem _dest_option_inj {A : NonemptyType} (o1 o2 : Option A) : _dest_option o1 = _dest_option o2 → o1 = o2 :=
+  fun h => (by induction o1 <;> induction o2 <;> delta _dest_option at * <;> simp_all <;> rw [(@CONSTR_INJ A)] at h <;> simp_all)
 
-theorem axiom_13 : ∀ {A : Type*} [Nonempty A] (o : Option A), Eq (@_mk_option A _ (@_dest_option A _ o)) o := by
-  intros A _ o
+theorem axiom_13 : ∀ {A : NonemptyType} (o : Option A), Eq (@_mk_option A (@_dest_option A o)) o := by
+  intros A o
   unfold _mk_option
   have h : ∃ x : Option A, _mk_option_pred (_dest_option o) x := ⟨o, rfl⟩
-  have h_ε := (Classical.epsilon_spec h)
+  have h_ε := (epp_spec h)
   unfold _mk_option_pred at h_ε
   apply _dest_option_inj
   exact h_ε
 
-def option_pred {A : Type*} [Nonempty A] (r : recspace A) :=
+def option_pred {A : NonemptyType} (r : recspace A) :=
   ∀ option' : recspace A -> Prop,
       (∀ a' : recspace A,
-       a' = CONSTR (NUMERAL Nat.zero) (Classical.epsilon (fun _ : A => True)) (fun _ : Nat => BOTTOM) ∨
+       a' = CONSTR (NUMERAL Nat.zero) (epp (fun _ : A => True)) (fun _ : Nat => BOTTOM) ∨
        (exists a'' : A, a' = CONSTR (Nat.succ (NUMERAL Nat.zero)) a'' (fun _ : Nat => BOTTOM)) ->
        option' a') -> option' r
 
-inductive option_ind {A : Type*} [Nonempty A] : recspace A → Prop where
-| option_ind0 : option_ind (CONSTR (NUMERAL Nat.zero) (Classical.epsilon (fun _ : A => True)) (fun _ : Nat => BOTTOM))
+inductive option_ind {A : NonemptyType} : recspace A → Prop where
+| option_ind0 : option_ind (CONSTR (NUMERAL Nat.zero) (epp (fun _ : A => True)) (fun _ : Nat => BOTTOM))
 | option_ind1 a'' : option_ind (CONSTR (Nat.succ (NUMERAL Nat.zero)) a'' (fun _ : Nat => BOTTOM))
 
-theorem option_eq {A : Type*} [Nonempty A] : @option_pred A _ = @option_ind A _ := by
+theorem option_eq {A : NonemptyType} : @option_pred A = @option_ind A := by
   funext r
   apply Eq.propIntro <;> intro h
   · apply h
     rintro a ⟨_,⟨a,_⟩⟩
-    · exact @option_ind.option_ind0 A _
+    · exact @option_ind.option_ind0 A
     · expose_names
       obtain ⟨a',h_2⟩ := h_1 ; subst a
       apply option_ind.option_ind1
@@ -2113,11 +2172,11 @@ theorem option_eq {A : Type*} [Nonempty A] : @option_pred A _ = @option_ind A _ 
     · left ; rfl
     · right ; exact ⟨_, rfl⟩
 
-theorem axiom_14 : ∀ {A : Type*} [Nonempty A] (r : recspace A), Eq ((fun a : recspace A => ∀ option' : (recspace A) -> Prop, (∀ a' : recspace A, (Or (Eq a' (@CONSTR A _ (NUMERAL Nat.zero) (@Classical.epsilon A _ (fun v : A => True)) (fun n : Nat => @BOTTOM A _))) (∃ a'' : A, Eq a' ((fun a''' : A => @CONSTR A _ (Nat.succ (NUMERAL Nat.zero)) a''' (fun n : Nat => @BOTTOM A _)) a''))) -> option' a') -> option' a) r) (Eq (@_dest_option A _ (@_mk_option A _ r)) r) := by
-  intros A _ r
-  have lma_aux : (option_pred r) = ((@_dest_option A _ (@_mk_option A _ r)) = r) := by
+theorem axiom_14 : ∀ {A : NonemptyType} (r : recspace A), Eq ((fun a : recspace A => ∀ option' : (recspace A) -> Prop, (∀ a' : recspace A, (Or (Eq a' (@CONSTR A (NUMERAL Nat.zero) (@epp A (fun v : A => True)) (fun n : Nat => @BOTTOM A))) (∃ a'' : A, Eq a' ((fun a''' : A => @CONSTR A (Nat.succ (NUMERAL Nat.zero)) a''' (fun n : Nat => @BOTTOM A)) a''))) -> option' a') -> option' a) r) (Eq (@_dest_option A (@_mk_option A r)) r) := by
+  intros A r
+  have lma_aux : (option_pred r) = ((@_dest_option A (@_mk_option A r)) = r) := by
     apply Eq.propIntro <;> intro h
-    · apply (@Classical.epsilon_spec _ (_mk_option_pred r))
+    · apply (@epp_spec _ (_mk_option_pred r))
       rw[option_eq] at h ; induction h
       · exact ⟨none, rfl⟩
       · exact ⟨some _, rfl⟩
@@ -2129,29 +2188,29 @@ theorem axiom_14 : ∀ {A : Type*} [Nonempty A] (r : recspace A), Eq ((fun a : r
       · right ; exact ⟨_, rfl⟩
   exact lma_aux
 
-def NONE {A : Type*} [Nonempty A] := @none A
+def NONE {A : NonemptyType} := @none A
 
 @[simp]
-theorem NONE_none {A : Type*} [Nonempty A] : @NONE A _ = @none A := rfl
+theorem NONE_none {A : NonemptyType} : @NONE A = @none A := rfl
 
-theorem NONE_def {A : Type*} [Nonempty A] : Eq (@none A) (@_mk_option A _ (@CONSTR A _ (NUMERAL Nat.zero) (@Classical.epsilon A _ (fun v : A => True)) (fun n : Nat => @BOTTOM A _))) := by
+theorem NONE_def {A : NonemptyType} : Eq (@none A) (@_mk_option A (@CONSTR A (NUMERAL Nat.zero) (@epp A (fun v : A => True)) (fun n : Nat => @BOTTOM A))) := by
   rw[← axiom_13 none] ; rfl
 
-def SOME {A : Type*} [Nonempty A] := @some A
+def SOME {A : NonemptyType} := @some A
 
 @[simp]
-theorem SOME_some {A : Type*} [Nonempty A] : @SOME A _ = @some A := rfl
+theorem SOME_some {A : NonemptyType} : @SOME A = @some A := rfl
 
-theorem SOME_def {A : Type*} [Nonempty A] : Eq (@some A) (fun a : A => @_mk_option A _ ((fun a' : A => @CONSTR A _ (Nat.succ (NUMERAL Nat.zero)) a' (fun n : Nat => @BOTTOM A _)) a)) := by
+theorem SOME_def {A : NonemptyType} : Eq (@some A) (fun a : A => @_mk_option A ((fun a' : A => @CONSTR A (Nat.succ (NUMERAL Nat.zero)) a' (fun n : Nat => @BOTTOM A)) a)) := by
   funext a ; rw[← axiom_13 (@some A a)] ; rfl
 
 /-!
 # List alignment
 -/
 
-def FCONS {A : Type*} [Nonempty A] (a : A) (f : Nat -> A) (n : Nat) : A := @Nat.rec (fun _ => A) a (fun m _ => f m) n
+def FCONS {A : NonemptyType} (a : A) (f : Nat -> A) (n : Nat) : A := @Nat.rec (fun _ => A) a (fun m _ => f m) n
 
-theorem FCONS_def {A : Type*} [Nonempty A] : Eq (@FCONS A _) (@Classical.epsilon ((Prod Nat (Prod Nat (Prod Nat (Prod Nat Nat)))) -> A -> (Nat -> A) -> Nat -> A) _ (fun FCONS' : (Prod Nat (Prod Nat (Prod Nat (Prod Nat Nat)))) -> A -> (Nat -> A) -> Nat -> A => ∀ _17623 : Prod Nat (Prod Nat (Prod Nat (Prod Nat Nat))), And (∀ a : A, ∀ f : Nat -> A, Eq (FCONS' _17623 a f (NUMERAL Nat.zero)) a) (∀ a : A, ∀ f : Nat -> A, ∀ n : Nat, Eq (FCONS' _17623 a f (Nat.succ n)) (f n))) (@prod_mk Nat (Prod Nat (Prod Nat (Prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (Prod Nat (Prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (Prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))) := by
+theorem FCONS_def {A : NonemptyType} : Eq (@FCONS A) (@epp ((Prod Nat (Prod Nat (Prod Nat (Prod Nat Nat)))) -> A -> (Nat -> A) -> Nat -> A) (fun FCONS' : (Prod Nat (Prod Nat (Prod Nat (Prod Nat Nat)))) -> A -> (Nat -> A) -> Nat -> A => ∀ _17623 : Prod Nat (Prod Nat (Prod Nat (Prod Nat Nat))), And (∀ a : A, ∀ f : Nat -> A, Eq (FCONS' _17623 a f (NUMERAL Nat.zero)) a) (∀ a : A, ∀ f : Nat -> A, ∀ n : Nat, Eq (FCONS' _17623 a f (Nat.succ n)) (f n))) (@prod_mk Nat (Prod Nat (Prod Nat (Prod Nat Nat))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (Prod Nat (Prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (Prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))) := by
   unfold FCONS
   epsilon_elim
   · intro b ; constructor <;> intros a f <;> simp_all only [implies_true, NUMERAL, Nat.zero_eq, Nat.rec_zero]
@@ -2164,14 +2223,14 @@ theorem FCONS_def {A : Type*} [Nonempty A] : Eq (@FCONS A _) (@Classical.epsilon
     induction n <;> simp_all only
     · simp_all only [NUMERAL, Nat.rec_zero, implies_true, and_self]
 
-noncomputable def _dest_list {A : Type*} [Nonempty A] (l : List A) : recspace A :=
+noncomputable def _dest_list {A : NonemptyType} (l : List A) : recspace A :=
   match l with
-  | List.nil => CONSTR (NUMERAL Nat.zero) (Classical.epsilon (fun _ => True)) (fun _ => BOTTOM)
-  | List.cons a l => CONSTR (Nat.succ (NUMERAL Nat.zero)) a (FCONS (_dest_list l) (fun _ => BOTTOM))
+  | List.nil => CONSTR (NUMERAL Nat.zero) (epp (fun _ => True)) (fun _ => BOTTOM)
+  | List.cons a l => CONSTR (Nat.succ (NUMERAL Nat.zero)) a (@FCONS (recspace A) (_dest_list l) (fun _ => BOTTOM))
 
-theorem FCONS_inj_0 {A : Type*} [Nonempty A] (a : A) (f : Nat → A) : FCONS a f (NUMERAL Nat.zero) = a := rfl
+theorem FCONS_inj_0 {A : NonemptyType} (a : A) (f : Nat → A) : FCONS a f (NUMERAL Nat.zero) = a := rfl
 
-theorem _dest_list_inj {A : Type*} [Nonempty A] (l1 l2 : List A) : _dest_list l1 = _dest_list l2 → l1 = l2 := by
+theorem _dest_list_inj {A : NonemptyType} (l1 l2 : List A) : _dest_list l1 = _dest_list l2 → l1 = l2 := by
   intro h
   induction l1 generalizing l2 <;> induction l2 <;> unfold _dest_list at h <;>
   rw[CONSTR_INJ] at h <;> obtain ⟨h_l,⟨h_rl,h_rr⟩⟩ := h <;>
@@ -2180,15 +2239,15 @@ theorem _dest_list_inj {A : Type*} [Nonempty A] (l1 l2 : List A) : _dest_list l1
   · symm ; simp_all only [Nat.add_eq_left, one_ne_zero]
   · expose_names ; simp only [List.cons.injEq, true_and]
     apply tail_ih
-    rw[← FCONS_inj_0 (_dest_list tail), ← FCONS_inj_0 (_dest_list tail_1), h_rr]
+    rw[← @FCONS_inj_0 (recspace A) (_dest_list tail), ← @FCONS_inj_0 (recspace A) (_dest_list tail_1), h_rr]
 
-def _mk_list_pred {A : Type*} [Nonempty A] (r : recspace A) : List A -> Prop :=
+def _mk_list_pred {A : NonemptyType} (r : recspace A) : List A -> Prop :=
   fun l => _dest_list l = r
 
-noncomputable def _mk_list {A : Type*} [Nonempty A] (r : recspace A) : List A := @Classical.epsilon (List A) _ (_mk_list_pred r)
+noncomputable def _mk_list {A : NonemptyType} (r : recspace A) : List A := @epp (List A) (_mk_list_pred r)
 
-theorem axiom_15 : ∀ {A : Type*} [Nonempty A] (a : List A), Eq (@_mk_list A _ (@_dest_list A _ a)) a := by
-  intros A _ a
+theorem axiom_15 : ∀ {A : NonemptyType} (a : List A), Eq (@_mk_list A (@_dest_list A a)) a := by
+  intros A a
   unfold _mk_list
   symm
   apply align_epsilon
@@ -2197,14 +2256,14 @@ theorem axiom_15 : ∀ {A : Type*} [Nonempty A] (a : List A), Eq (@_mk_list A _ 
     unfold _mk_list_pred at *
     exact _dest_list_inj _ _ (Eq.trans h_a h_x.symm)
 
-def list_pred {A : Type*} [Nonempty A] (r : recspace A) :=
-∀ list' : (recspace A) -> Prop, (∀ a' : recspace A, (Or (Eq a' (@CONSTR A _ (NUMERAL Nat.zero) (@Classical.epsilon A _ (fun v : A => True)) (fun n : Nat => @BOTTOM A _))) (∃ a0 : A, ∃ a1 : recspace A, And (Eq a' ((fun a0' : A => fun a1' : recspace A => @CONSTR A _ (Nat.succ (NUMERAL Nat.zero)) a0' (@FCONS (recspace A) _ a1' (fun n : Nat => @BOTTOM A _))) a0 a1)) (list' a1))) -> list' a') -> list' r
+def list_pred {A : NonemptyType} (r : recspace A) :=
+∀ list' : (recspace A) -> Prop, (∀ a' : recspace A, (Or (Eq a' (@CONSTR A (NUMERAL Nat.zero) (@epp A (fun v : A => True)) (fun n : Nat => @BOTTOM A))) (∃ a0 : A, ∃ a1 : recspace A, And (Eq a' ((fun a0' : A => fun a1' : recspace A => @CONSTR A (Nat.succ (NUMERAL Nat.zero)) a0' (@FCONS (recspace A) a1' (fun n : Nat => @BOTTOM A))) a0 a1)) (list' a1))) -> list' a') -> list' r
 
-inductive list_ind {A : Type*} [Nonempty A] : recspace A → Prop where
-| list_ind0 : list_ind (CONSTR (NUMERAL Nat.zero) (Classical.epsilon (fun _ : A => True)) (fun _ : Nat => BOTTOM))
-| list_ind1 h t : list_ind (CONSTR (NUMERAL Nat.zero).succ h (FCONS (_dest_list t) (fun _ : Nat => BOTTOM)))
+inductive list_ind {A : NonemptyType} : recspace A → Prop where
+| list_ind0 : list_ind (CONSTR (NUMERAL Nat.zero) (epp (fun _ : A => True)) (fun _ : Nat => BOTTOM))
+| list_ind1 h t : list_ind (CONSTR (NUMERAL Nat.zero).succ h (@FCONS (recspace A) (_dest_list t) (fun _ : Nat => BOTTOM)))
 
-theorem list_pred_eq_ind {A : Type*} [Nonempty A] : @list_pred A _ = list_ind := by
+theorem list_pred_eq_ind {A : NonemptyType} : @list_pred A = list_ind := by
   funext r
   apply Eq.propIntro <;> intro h
   · unfold list_pred at h ; apply h
@@ -2212,10 +2271,10 @@ theorem list_pred_eq_ind {A : Type*} [Nonempty A] : @list_pred A _ = list_ind :=
     · rename_i h1 ; rw[h1] ; exact list_ind.list_ind0
     · rename_i h1 ; obtain ⟨head, tail, ⟨h_l,h_r⟩⟩ := h1
       simp_all only [Nat.zero_eq, Nat.succ_eq_add_one, forall_eq_or_imp, forall_exists_index, and_imp] ; cases h_r
-      · have h_nil : _dest_list [] = (CONSTR (NUMERAL Nat.zero) (Classical.epsilon fun x ↦ True) fun x ↦ @BOTTOM A _) := rfl
+      · have h_nil : _dest_list [] = (CONSTR (NUMERAL Nat.zero) (epp fun x ↦ True) fun x ↦ @BOTTOM A) := rfl
         rw[← h_nil] ; exact list_ind.list_ind1 head []
       · expose_names
-        have h_cons : _dest_list (h_1::t) = (@CONSTR A _ (NUMERAL Nat.zero).succ h_1 (@FCONS (recspace A) _ (@_dest_list A _ t) fun x ↦ @BOTTOM A _)) := rfl
+        have h_cons : _dest_list (h_1::t) = (@CONSTR A (NUMERAL Nat.zero).succ h_1 (@FCONS (recspace A) (@_dest_list A t) fun x ↦ @BOTTOM A)) := rfl
         rw[← h_cons] ; exact list_ind.list_ind1 head (h_1 :: t)
   · unfold list_pred ; intros l' h' ; apply h' ; induction h
     · left ; rfl
@@ -2225,10 +2284,10 @@ theorem list_pred_eq_ind {A : Type*} [Nonempty A] : @list_pred A _ = list_ind :=
         · left ; rfl
         · right ; rename_i hd' tl' tail_ih ; exists hd' ; exists (_dest_list tl') ; exact ⟨rfl, by apply h' ; exact tail_ih⟩
 
-theorem axiom_16' : ∀ {A : Type*} [Nonempty A] (r : recspace A), list_pred r = ((@_dest_list A _ (@_mk_list A _ r)) = r) := by
-  intros A _ r
+theorem axiom_16' : ∀ {A : NonemptyType} (r : recspace A), list_pred r = ((@_dest_list A (@_mk_list A r)) = r) := by
+  intros A r
   apply Eq.propIntro <;> intro h
-  · unfold _mk_list ; apply @Classical.epsilon_spec _ (_mk_list_pred r)
+  · unfold _mk_list ; apply @epp_spec _ (_mk_list_pred r)
     rw[list_pred_eq_ind] at h ; induction h
     · exact ⟨[],rfl⟩
     · expose_names ; exact ⟨h::t , rfl⟩
@@ -2248,20 +2307,20 @@ theorem axiom_16' : ∀ {A : Type*} [Nonempty A] (r : recspace A), list_pred r =
           · rfl
           · simp_all only
 
-theorem axiom_16 : ∀ {A : Type*} [Nonempty A] (r : recspace A), Eq ((fun a : recspace A => ∀ list' : (recspace A) -> Prop, (∀ a' : recspace A, (Or (Eq a' (@CONSTR A _ (NUMERAL Nat.zero) (@Classical.epsilon A _ (fun v : A => True)) (fun n : Nat => @BOTTOM A _))) (exists a0 : A, exists a1 : recspace A, And (Eq a' ((fun a0' : A => fun a1' : recspace A => @CONSTR A _ (Nat.succ (NUMERAL Nat.zero)) a0' (@FCONS (recspace A) _ a1' (fun n : Nat => @BOTTOM A _))) a0 a1)) (list' a1))) -> list' a') -> list' a) r) (Eq (@_dest_list A _ (@_mk_list A _ r)) r) := by exact axiom_16'
+theorem axiom_16 : ∀ {A : NonemptyType} (r : recspace A), Eq ((fun a : recspace A => ∀ list' : (recspace A) -> Prop, (∀ a' : recspace A, (Or (Eq a' (@CONSTR A (NUMERAL Nat.zero) (@epp A (fun v : A => True)) (fun n : Nat => @BOTTOM A))) (exists a0 : A, exists a1 : recspace A, And (Eq a' ((fun a0' : A => fun a1' : recspace A => @CONSTR A (Nat.succ (NUMERAL Nat.zero)) a0' (@FCONS (recspace A) a1' (fun n : Nat => @BOTTOM A))) a0 a1)) (list' a1))) -> list' a') -> list' a) r) (Eq (@_dest_list A (@_mk_list A r)) r) := by exact axiom_16'
 
-noncomputable def NIL {A : Type*} [Nonempty A] : List A := @List.nil A
+noncomputable def NIL {A : NonemptyType} : List A := @List.nil A
 
-theorem NIL_def {A : Type*} [Nonempty A] : Eq (@List.nil A) (@_mk_list A _ (@CONSTR A _ (NUMERAL Nat.zero) (@Classical.epsilon A _ (fun v : A => True)) (fun n : Nat => @BOTTOM A _))) := by
+theorem NIL_def {A : NonemptyType} : Eq (@List.nil A) (@_mk_list A (@CONSTR A (NUMERAL Nat.zero) (@epp A (fun v : A => True)) (fun n : Nat => @BOTTOM A))) := by
   unfold _mk_list
   apply align_epsilon
   · unfold _mk_list_pred _dest_list ; rfl
   · intro x h1 h2 ; unfold _mk_list_pred at h1 h2
     exact _dest_list_inj _ _ (Eq.trans h1 h2.symm)
 
-def CONS {A : Type*} [Nonempty A] := @List.cons A
+def CONS {A : NonemptyType} := @List.cons A
 
-theorem CONS_def {A : Type*} [Nonempty A] : Eq (@CONS A _) (fun a0 : A => fun a1 : List A => @_mk_list A _ ((fun a0' : A => fun a1' : recspace A => @CONSTR A _ (Nat.succ (NUMERAL Nat.zero)) a0' (@FCONS (recspace A) _ a1' (fun n : Nat => @BOTTOM A _))) a0 (@_dest_list A _ a1))) := by
+theorem CONS_def {A : NonemptyType} : Eq (@CONS A) (fun a0 : A => fun a1 : List A => @_mk_list A ((fun a0' : A => fun a1' : recspace A => @CONSTR A (Nat.succ (NUMERAL Nat.zero)) a0' (@FCONS (recspace A) a1' (fun n : Nat => @BOTTOM A))) a0 (@_dest_list A a1))) := by
   funext a l
   unfold _mk_list
   apply align_epsilon
@@ -2269,38 +2328,38 @@ theorem CONS_def {A : Type*} [Nonempty A] : Eq (@CONS A _) (fun a0 : A => fun a1
   · intro x h1 h2 ; unfold _mk_list_pred at h1 h2
     exact _dest_list_inj _ _ (Eq.trans h1 h2.symm)
 
-noncomputable def ISO {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B) -> (B -> A) -> Prop := fun _17732 : A -> B => fun _17733 : B -> A => And (∀ x : B, Eq (_17732 (_17733 x)) x) (∀ y : A, Eq (_17733 (_17732 y)) y)
-theorem ISO_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@ISO A B _ _) (fun _17732 : A -> B => fun _17733 : B -> A => And (∀ x : B, Eq (_17732 (_17733 x)) x) (∀ y : A, Eq (_17733 (_17732 y)) y)) := Eq.refl (@ISO A B _ _)
+noncomputable def ISO {A B : NonemptyType} : (A -> B) -> (B -> A) -> Prop := fun _17732 : A -> B => fun _17733 : B -> A => And (∀ x : B, Eq (_17732 (_17733 x)) x) (∀ y : A, Eq (_17733 (_17732 y)) y)
+theorem ISO_def {A B : NonemptyType} : Eq (@ISO A B) (fun _17732 : A -> B => fun _17733 : B -> A => And (∀ x : B, Eq (_17732 (_17733 x)) x) (∀ y : A, Eq (_17733 (_17732 y)) y)) := Eq.refl (@ISO A B)
 
-noncomputable def GEQ {A : Type*} [Nonempty A] := @Eq A
-theorem GEQ_def {A : Type*} [Nonempty A] : Eq (@GEQ A _) (fun a : A => fun b : A => Eq a b) := by rfl
+noncomputable def GEQ {A : NonemptyType} := @Eq A
+theorem GEQ_def {A : NonemptyType} : Eq (@GEQ A) (fun a : A => fun b : A => Eq a b) := by rfl
 
-def APPEND {A : Type*} [Nonempty A] : (List A) -> (List A) -> List A := List.append
+def APPEND {A : NonemptyType} : (List A) -> (List A) -> List A := List.append
 
-theorem APPEND_def {A : Type*} [Nonempty A] : Eq (@APPEND A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> (List A) -> List A) _ (fun APPEND' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> (List A) -> List A => ∀ _18098 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (∀ l : List A, Eq (APPEND' _18098 (@NIL A _) l) l) (∀ h : A, ∀ t : List A, ∀ l : List A, Eq (APPEND' _18098 (@List.cons A h t) l) (@List.cons A h (APPEND' _18098 t l)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
+theorem APPEND_def {A : NonemptyType} : Eq (@APPEND A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> (List A) -> List A) (fun APPEND' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> (List A) -> List A => ∀ _18098 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (∀ l : List A, Eq (APPEND' _18098 (@NIL A) l) l) (∀ h : A, ∀ t : List A, ∀ l : List A, Eq (APPEND' _18098 (@List.cons A h t) l) (@List.cons A h (APPEND' _18098 t l)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
   unfold APPEND NIL
   epsilon_align_total
 
-def REVERSE {A : Type*} [Nonempty A] : (List A) -> List A := @List.reverse A
+def REVERSE {A : NonemptyType} : (List A) -> List A := @List.reverse A
 
-theorem REVERSE_def {A : Type*} [Nonempty A] : Eq (@REVERSE A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A) _ (fun REVERSE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A => ∀ _18102 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), And (Eq (REVERSE' _18102 (@NIL A _)) (@NIL A _)) (∀ l : List A, ∀ x : A, Eq (REVERSE' _18102 (@List.cons A x l)) (@APPEND A _ (REVERSE' _18102 l) (@List.cons A x (@NIL A _))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))))) := by
+theorem REVERSE_def {A : NonemptyType} : Eq (@REVERSE A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A) (fun REVERSE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A => ∀ _18102 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), And (Eq (REVERSE' _18102 (@NIL A)) (@NIL A)) (∀ l : List A, ∀ x : A, Eq (REVERSE' _18102 (@List.cons A x l)) (@APPEND A (REVERSE' _18102 l) (@List.cons A x (@NIL A))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))))) := by
   unfold REVERSE
   epsilon_align_total
 
-noncomputable def LENGTH {A : Type*} [Nonempty A] : (List A) -> Nat := @List.length A
-theorem LENGTH_def {A : Type*} [Nonempty A] : Eq (@LENGTH A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> Nat) _ (fun LENGTH' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> Nat => ∀ _18106 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (Eq (LENGTH' _18106 (@NIL A _)) (NUMERAL Nat.zero)) (∀ h : A, ∀ t : List A, Eq (LENGTH' _18106 (@List.cons A h t)) (Nat.succ (LENGTH' _18106 t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
+noncomputable def LENGTH {A : NonemptyType} : (List A) -> Nat := @List.length A
+theorem LENGTH_def {A : NonemptyType} : Eq (@LENGTH A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> Nat) (fun LENGTH' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (List A) -> Nat => ∀ _18106 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (Eq (LENGTH' _18106 (@NIL A)) (NUMERAL Nat.zero)) (∀ h : A, ∀ t : List A, Eq (LENGTH' _18106 (@List.cons A h t)) (Nat.succ (LENGTH' _18106 t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
   unfold LENGTH
   epsilon_align_total
 
-def MAP {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B) -> (List A) -> List B := @List.map A B
+def MAP {A B : NonemptyType} : (A -> B) -> (List A) -> List B := @List.map A B
 
-theorem MAP_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@MAP A B _ _) (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> (A -> B) -> (List A) -> List B) _ (fun MAP' : (prod Nat (prod Nat Nat)) -> (A -> B) -> (List A) -> List B => ∀ _18113 : prod Nat (prod Nat Nat), And (∀ f : A -> B, Eq (MAP' _18113 f (@NIL A _)) (@NIL B _)) (∀ f : A -> B, ∀ h : A, ∀ t : List A, Eq (MAP' _18113 f (@List.cons A h t)) (@List.cons B (f h) (MAP' _18113 f t)))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))) := by
+theorem MAP_def {A B : NonemptyType} : Eq (@MAP A B) (@epp ((prod Nat (prod Nat Nat)) -> (A -> B) -> (List A) -> List B) (fun MAP' : (prod Nat (prod Nat Nat)) -> (A -> B) -> (List A) -> List B => ∀ _18113 : prod Nat (prod Nat Nat), And (∀ f : A -> B, Eq (MAP' _18113 f (@NIL A)) (@NIL B)) (∀ f : A -> B, ∀ h : A, ∀ t : List A, Eq (MAP' _18113 f (@List.cons A h t)) (@List.cons B (f h) (MAP' _18113 f t)))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))) := by
   unfold MAP
   epsilon_align_total
 
-def BUTLAST {A : Type*} [Nonempty A] : (List A) -> List A := List.dropLast
+def BUTLAST {A : NonemptyType} : (List A) -> List A := List.dropLast
 
-theorem BUTLAST_def {A : Type*} [Nonempty A] : Eq (@BUTLAST A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A) _ (fun BUTLAST' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A => ∀ _18121 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), And (Eq (BUTLAST' _18121 (@NIL A _)) (@NIL A _)) (∀ h : A, ∀ t : List A, Eq (BUTLAST' _18121 (@List.cons A h t)) (@COND (List A) _ (Eq t (@NIL A _)) (@NIL A _) (@List.cons A h (BUTLAST' _18121 t))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))))) := by
+theorem BUTLAST_def {A : NonemptyType} : Eq (@BUTLAST A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A) (fun BUTLAST' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (List A) -> List A => ∀ _18121 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), And (Eq (BUTLAST' _18121 (@NIL A)) (@NIL A)) (∀ h : A, ∀ t : List A, Eq (BUTLAST' _18121 (@List.cons A h t)) (@COND (List A) (Eq t (@NIL A)) (@NIL A) (@List.cons A h (BUTLAST' _18121 t))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))))))) := by
   unfold BUTLAST
   epsilon_elim
   · intro B'
@@ -2329,82 +2388,82 @@ theorem BUTLAST_def {A : Type*} [Nonempty A] : Eq (@BUTLAST A _) (@Classical.eps
       rw[ih] at hQ
       lia
 
-noncomputable def HD_HOL {A : Type*} [Nonempty A] : (List A) -> A := @Classical.epsilon ((prod Nat Nat) -> (List A) -> A) _ (fun HD' : (prod Nat Nat) -> (List A) -> A => ∀ _18090 : prod Nat Nat, ∀ t : List A, ∀ h : A, Eq (HD' _18090 (@List.cons A h t)) h) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
+noncomputable def HD_HOL {A : NonemptyType} : (List A) -> A := @epp ((prod Nat Nat) -> (List A) -> A) (fun HD' : (prod Nat Nat) -> (List A) -> A => ∀ _18090 : prod Nat Nat, ∀ t : List A, ∀ h : A, Eq (HD' _18090 (@List.cons A h t)) h) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
 
-noncomputable def HD {A : Type*} [Nonempty A] (l : List A) : A :=
+noncomputable def HD {A : NonemptyType} (l : List A) : A :=
 List.headD l (HD_HOL [])
 
-theorem HD_def {A : Type*} [Nonempty A] : (@HD A _) = (@HD_HOL A _) := by
+theorem HD_def {A : NonemptyType} : (@HD A) = (@HD_HOL A) := by
   unfold HD_HOL
   funext l
   epsilon_align_partial (fun l : List A => l = [])
 
-noncomputable def TL_HOL {A : Type*} [Nonempty A] := @Classical.epsilon ((prod Nat Nat) -> (List A) -> List A) _ (fun TL' : (prod Nat Nat) -> (List A) -> List A => ∀ _18094 : prod Nat Nat, ∀ h : A, ∀ t : List A, Eq (TL' _18094 (@List.cons A h t)) t) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
+noncomputable def TL_HOL {A : NonemptyType} := @epp ((prod Nat Nat) -> (List A) -> List A) (fun TL' : (prod Nat Nat) -> (List A) -> List A => ∀ _18094 : prod Nat Nat, ∀ h : A, ∀ t : List A, Eq (TL' _18094 (@List.cons A h t)) t) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
 
-noncomputable def TL {A : Type*} [Nonempty A] : List A → List A := fun l =>
+noncomputable def TL {A : NonemptyType} : List A → List A := fun l =>
 match l with
-| [] => @TL_HOL A _ l
+| [] => @TL_HOL A l
 | hd :: t => List.tail (hd :: t)
 
-theorem TL_def {A : Type*} [Nonempty A] : Eq (@TL A _) (@TL_HOL A _) := by
+theorem TL_def {A : NonemptyType} : Eq (@TL A) (@TL_HOL A) := by
   unfold TL_HOL
   funext l
   epsilon_align_partial (fun l : List A => l = [])
 
-noncomputable def LAST_HOL {A : Type*} [Nonempty A] : (List A) -> A := @Classical.epsilon ((prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> A) _ (fun LAST' : (prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> A => ∀ _18117 : prod Nat (prod Nat (prod Nat Nat)), ∀ h : A, ∀ t : List A, Eq (LAST' _18117 (@List.cons A h t)) (@COND A _ (Eq t (@NIL A _)) h (LAST' _18117 t))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))
+noncomputable def LAST_HOL {A : NonemptyType} : (List A) -> A := @epp ((prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> A) (fun LAST' : (prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> A => ∀ _18117 : prod Nat (prod Nat (prod Nat Nat)), ∀ h : A, ∀ t : List A, Eq (LAST' _18117 (@List.cons A h t)) (@COND A (Eq t (@NIL A)) h (LAST' _18117 t))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))
 
-noncomputable def LAST {A : Type*} [Nonempty A] (l : List A) : A :=
+noncomputable def LAST {A : NonemptyType} (l : List A) : A :=
 List.getLastD l (LAST_HOL [])
 
-theorem LAST_def {A : Type*} [Nonempty A] : (@LAST A _) = (@LAST_HOL A _) := by
+theorem LAST_def {A : NonemptyType} : (@LAST A) = (@LAST_HOL A) := by
   unfold LAST_HOL
   funext l
   epsilon_align_partial (fun l : List A => l = [])
 
-def REPLICATE {A : Type*} [Nonempty A] : Nat -> A -> List A := List.replicate
+def REPLICATE {A : NonemptyType} : Nat -> A -> List A := List.replicate
 
-theorem REPLICATE_def {A : Type*} [Nonempty A] : Eq (@REPLICATE A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) -> Nat -> A -> List A) _ (fun REPLICATE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) -> Nat -> A -> List A => ∀ _18125 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))), And (∀ x : A, Eq (REPLICATE' _18125 (NUMERAL Nat.zero) x) (@NIL A _)) (∀ n : Nat, ∀ x : A, Eq (REPLICATE' _18125 (Nat.succ n) x) (@List.cons A x (REPLICATE' _18125 n x)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))))))) := by
+theorem REPLICATE_def {A : NonemptyType} : Eq (@REPLICATE A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) -> Nat -> A -> List A) (fun REPLICATE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) -> Nat -> A -> List A => ∀ _18125 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))), And (∀ x : A, Eq (REPLICATE' _18125 (NUMERAL Nat.zero) x) (@NIL A)) (∀ n : Nat, ∀ x : A, Eq (REPLICATE' _18125 (Nat.succ n) x) (@List.cons A x (REPLICATE' _18125 n x)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))))))) := by
   unfold REPLICATE NIL
   epsilon_align_total
 
-noncomputable def NULL {A : Type*} [Nonempty A] : (List A) -> Prop := fun l => l.isEmpty
+noncomputable def NULL {A : NonemptyType} : (List A) -> Prop := fun l => l.isEmpty
 
-theorem NULL_def {A : Type*} [Nonempty A] : Eq (@NULL A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> Prop) _ (fun NULL' : (prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> Prop => ∀ _18129 : prod Nat (prod Nat (prod Nat Nat)), And (Eq (NULL' _18129 (@NIL A _)) True) (∀ h : A, ∀ t : List A, Eq (NULL' _18129 (@List.cons A h t)) False)) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))) := by
+theorem NULL_def {A : NonemptyType} : Eq (@NULL A) (@epp ((prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> Prop) (fun NULL' : (prod Nat (prod Nat (prod Nat Nat))) -> (List A) -> Prop => ∀ _18129 : prod Nat (prod Nat (prod Nat Nat)), And (Eq (NULL' _18129 (@NIL A)) True) (∀ h : A, ∀ t : List A, Eq (NULL' _18129 (@List.cons A h t)) False)) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))) := by
   unfold NULL
   epsilon_align_total
 
-open Classical in noncomputable def ALL {A : Type*} [Nonempty A] : (A -> Prop) -> (List A) -> Prop := fun P l => l.all P
+open Classical in noncomputable def ALL {A : NonemptyType} : (A -> Prop) -> (List A) -> Prop := fun P l => l.all P
 
-theorem ALL_def {A : Type*} [Nonempty A] : Eq (@ALL A _) (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> (A -> Prop) -> (List A) -> Prop) _ (fun ALL' : (prod Nat (prod Nat Nat)) -> (A -> Prop) -> (List A) -> Prop => ∀ _18136 : prod Nat (prod Nat Nat), And (∀ P : A -> Prop, Eq (ALL' _18136 P (@NIL A _)) True) (∀ h : A, ∀ P : A -> Prop, ∀ t : List A, Eq (ALL' _18136 P (@List.cons A h t)) (And (P h) (ALL' _18136 P t)))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))) := by
+theorem ALL_def {A : NonemptyType} : Eq (@ALL A) (@epp ((prod Nat (prod Nat Nat)) -> (A -> Prop) -> (List A) -> Prop) (fun ALL' : (prod Nat (prod Nat Nat)) -> (A -> Prop) -> (List A) -> Prop => ∀ _18136 : prod Nat (prod Nat Nat), And (∀ P : A -> Prop, Eq (ALL' _18136 P (@NIL A)) True) (∀ h : A, ∀ P : A -> Prop, ∀ t : List A, Eq (ALL' _18136 P (@List.cons A h t)) (And (P h) (ALL' _18136 P t)))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))) := by
   unfold ALL NIL
   epsilon_align_total
 
-open Classical in noncomputable def EX {A : Type*} [Nonempty A] : (A -> Prop) -> (List A) -> Prop := fun P l => l.any P
+open Classical in noncomputable def EX {A : NonemptyType} : (A -> Prop) -> (List A) -> Prop := fun P l => l.any P
 /- could be replaced by λ P l, (∃ x ∈ l, P x)
   since we are in classical logic, propositions are decidable both definitions are equivalent by `List.any_eq`.
 -/
 
-theorem EX_def {A : Type*} [Nonempty A] : Eq (@EX A _) (@Classical.epsilon ((prod Nat Nat) -> (A -> Prop) -> (List A) -> Prop) _ (fun EX' : (prod Nat Nat) -> (A -> Prop) -> (List A) -> Prop => ∀ _18143 : prod Nat Nat, And (∀ P : A -> Prop, Eq (EX' _18143 P (@NIL A _)) False) (∀ h : A, ∀ P : A -> Prop, ∀ t : List A, Eq (EX' _18143 P (@List.cons A h t)) (Or (P h) (EX' _18143 P t)))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))) := by
+theorem EX_def {A : NonemptyType} : Eq (@EX A) (@epp ((prod Nat Nat) -> (A -> Prop) -> (List A) -> Prop) (fun EX' : (prod Nat Nat) -> (A -> Prop) -> (List A) -> Prop => ∀ _18143 : prod Nat Nat, And (∀ P : A -> Prop, Eq (EX' _18143 P (@NIL A)) False) (∀ h : A, ∀ P : A -> Prop, ∀ t : List A, Eq (EX' _18143 P (@List.cons A h t)) (Or (P h) (EX' _18143 P t)))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))) := by
   unfold EX NIL
   epsilon_align_total
 
-noncomputable def ITLIST {A B : Type*} [Nonempty A] [Nonempty B] (f : A -> B -> B) (l : List A) (b : B) : B := @List.foldr A B f b l
+noncomputable def ITLIST {A B : NonemptyType} (f : A -> B -> B) (l : List A) (b : B) : B := @List.foldr A B f b l
 
-theorem ITLIST_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@ITLIST A B _ _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> (List A) -> B -> B) _ (fun ITLIST' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> (List A) -> B -> B => ∀ _18151 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (∀ f : A -> B -> B, ∀ b : B, Eq (ITLIST' _18151 f (@NIL A _) b) b) (∀ h : A, ∀ f : A -> B -> B, ∀ t : List A, ∀ b : B, Eq (ITLIST' _18151 f (@List.cons A h t) b) (f h (ITLIST' _18151 f t b)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
+theorem ITLIST_def {A B : NonemptyType} : Eq (@ITLIST A B) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> (List A) -> B -> B) (fun ITLIST' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> (List A) -> B -> B => ∀ _18151 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (∀ f : A -> B -> B, ∀ b : B, Eq (ITLIST' _18151 f (@NIL A) b) b) (∀ h : A, ∀ f : A -> B -> B, ∀ t : List A, ∀ b : B, Eq (ITLIST' _18151 f (@List.cons A h t) b) (f h (ITLIST' _18151 f t b)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
   unfold ITLIST NIL
   epsilon_align_total
 
-noncomputable def MEM {A : Type*} [Nonempty A] : A -> (List A) -> Prop := fun a l => a ∈ l
+noncomputable def MEM {A : NonemptyType} : A -> (List A) -> Prop := fun a l => a ∈ l
 
-theorem MEM_def {A : Type*} [Nonempty A] : Eq (@MEM A _) (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> A -> (List A) -> Prop) _ (fun MEM' : (prod Nat (prod Nat Nat)) -> A -> (List A) -> Prop => ∀ _18158 : prod Nat (prod Nat Nat), And (∀ x : A, Eq (MEM' _18158 x (@NIL A _)) False) (∀ h : A, ∀ x : A, ∀ t : List A, Eq (MEM' _18158 x (@List.cons A h t)) (Or (Eq x h) (MEM' _18158 x t)))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))) := by
+theorem MEM_def {A : NonemptyType} : Eq (@MEM A) (@epp ((prod Nat (prod Nat Nat)) -> A -> (List A) -> Prop) (fun MEM' : (prod Nat (prod Nat Nat)) -> A -> (List A) -> Prop => ∀ _18158 : prod Nat (prod Nat Nat), And (∀ x : A, Eq (MEM' _18158 x (@NIL A)) False) (∀ h : A, ∀ x : A, ∀ t : List A, Eq (MEM' _18158 x (@List.cons A h t)) (Or (Eq x h) (MEM' _18158 x t)))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))) := by
   unfold MEM NIL
   epsilon_align_total
 
-open Classical in def ALL2 {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B -> Prop) -> (List A) -> (List B) -> Prop := fun P lA lB => lA.length = lB.length ∧ (List.zip lA lB).all (fun (a,b) => P a b)
+open Classical in def ALL2 {A B : NonemptyType} : (A -> B -> Prop) -> (List A) -> (List B) -> Prop := fun P lA lB => lA.length = lB.length ∧ (List.zip lA lB).all (fun (a,b) => P a b)
 
-noncomputable def ALL2_HOL {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B -> Prop) -> (List A) -> (List B) -> Prop := @Classical.epsilon ((prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop) _ (fun ALL2' : (prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop => ∀ _18166 : prod Nat (prod Nat (prod Nat Nat)), And (∀ P : A -> B -> Prop, ∀ l2 : List B, Eq (ALL2' _18166 P (@NIL A _) l2) (Eq l2 (@NIL B _))) (∀ h1' : A, ∀ P : A -> B -> Prop, ∀ t1 : List A, ∀ l2 : List B, Eq (ALL2' _18166 P (@List.cons A h1' t1) l2) (@COND Prop _ (Eq l2 (@NIL B _)) False (And (P h1' (@HD B _ l2)) (ALL2' _18166 P t1 (@TL B _ l2)))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))
+noncomputable def ALL2_HOL {A B : NonemptyType} : (A -> B -> Prop) -> (List A) -> (List B) -> Prop := @epp ((prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop) (fun ALL2' : (prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop => ∀ _18166 : prod Nat (prod Nat (prod Nat Nat)), And (∀ P : A -> B -> Prop, ∀ l2 : List B, Eq (ALL2' _18166 P (@NIL A) l2) (Eq l2 (@NIL B))) (∀ h1' : A, ∀ P : A -> B -> Prop, ∀ t1 : List A, ∀ l2 : List B, Eq (ALL2' _18166 P (@List.cons A h1' t1) l2) (@COND Prop (Eq l2 (@NIL B)) False (And (P h1' (@HD B l2)) (ALL2' _18166 P t1 (@TL B l2)))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))
 
-theorem ALL2_def {A B : Type*} [Nonempty A] [Nonempty B] : (@ALL2 A B _ _) = (@ALL2_HOL  A B _ _) := by
+theorem ALL2_def {A B : NonemptyType} : (@ALL2 A B) = (@ALL2_HOL  A B) := by
   unfold ALL2_HOL
   epsilon_elim
   · intro r
@@ -2421,30 +2480,30 @@ theorem ALL2_def {A B : Type*} [Nonempty A] [Nonempty B] : (@ALL2 A B _ _) = (@A
       funext l2
       rw [(hA r).2 h P t l2, (hg r).2 h P t l2, congrFun ih (TL l2)]
 
-noncomputable def MAP2_HOL {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : (A -> B -> C) -> (List A) -> (List B) -> List C := @Classical.epsilon ((prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> C) -> (List A) -> (List B) -> List C) _ (fun MAP2' : (prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> C) -> (List A) -> (List B) -> List C => ∀ _18174 : prod Nat (prod Nat (prod Nat Nat)), And (∀ f : A -> B -> C, ∀ l : List B, Eq (MAP2' _18174 f (@NIL A _) l) (@NIL C _)) (∀ h1' : A, ∀ f : A -> B -> C, ∀ t1 : List A, ∀ l : List B, Eq (MAP2' _18174 f (@List.cons A h1' t1) l) (@List.cons C (f h1' (@HD B _ l)) (MAP2' _18174 f t1 (@TL B _ l))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))
+noncomputable def MAP2_HOL {A B C : NonemptyType} : (A -> B -> C) -> (List A) -> (List B) -> List C := @epp ((prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> C) -> (List A) -> (List B) -> List C) (fun MAP2' : (prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> C) -> (List A) -> (List B) -> List C => ∀ _18174 : prod Nat (prod Nat (prod Nat Nat)), And (∀ f : A -> B -> C, ∀ l : List B, Eq (MAP2' _18174 f (@NIL A) l) (@NIL C)) (∀ h1' : A, ∀ f : A -> B -> C, ∀ t1 : List A, ∀ l : List B, Eq (MAP2' _18174 f (@List.cons A h1' t1) l) (@List.cons C (f h1' (@HD B l)) (MAP2' _18174 f t1 (@TL B l))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))
 
-noncomputable def MAP2_Ind {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] :
+noncomputable def MAP2_Ind {A B C : NonemptyType} :
     (prod Nat (prod Nat (prod Nat Nat))) -> (A -> B -> C) -> (List A) -> (List B) -> List C :=
   fun R f lA lB => match lA with
     | [] => []
     | h :: t => f h (HD lB) :: MAP2_Ind R f t (TL lB)
 
 open Classical in
-noncomputable def MAP2 {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : (A -> B -> C) -> (List A) -> (List B) -> List C :=
+noncomputable def MAP2 {A B C : NonemptyType} : (A -> B -> C) -> (List A) -> (List B) -> List C :=
 fun f lA lB => if lA.length = lB.length then (List.zip lA lB).map (fun (a,b) => f a b)
                else MAP2_HOL f lA lB
 
 /-- `MAP2_HOL` is forced to agree with the structurally recursive `MAP2_Ind`. -/
-theorem MAP2_HOL_eq_Ind {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] :
+theorem MAP2_HOL_eq_Ind {A B C : NonemptyType} :
     ∀ (f : A -> B -> C) (lA : List A) (lB : List B),
-      MAP2_HOL f lA lB = MAP2_Ind (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))))) f lA lB := by
+      MAP2_HOL f lA lB = MAP2_Ind (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))))) f lA lB := by
   set P := (fun MAP2' : prod ℕ (prod ℕ (prod ℕ ℕ)) → (A -> B -> C) → List A → List B → List C ↦
     ∀ _18174 : prod ℕ (prod ℕ (prod ℕ ℕ)),
       (∀ (f : A -> B -> C) (l : List B), MAP2' _18174 f NIL l = NIL) ∧
       (∀ (h1' : A) (f : A -> B -> C) (t1 : List A) (l : List B),
         MAP2' _18174 f (h1' :: t1) l = f h1' (HD l) :: MAP2' _18174 f t1 (TL l)))
-  set R := (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))
-  have spec := @Classical.epsilon_spec _ P ⟨MAP2_Ind, by
+  set R := (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))
+  have spec := @epp_spec _ P ⟨MAP2_Ind, by
     intro _18174 ; exact ⟨fun _ _ => rfl, fun _ _ _ _ => rfl⟩⟩
   intro f lA
   induction lA with
@@ -2454,8 +2513,7 @@ theorem MAP2_HOL_eq_Ind {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] :
     exact ((spec R).2 h f t lB).trans (congrArg (fun z => f h (HD lB) :: z) (ih (TL lB)))
 
 /-- `MAP2_Ind` ignores its numeric tag. -/
-theorem MAP2_Ind_tag_irrel {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C]
-    (r r' : prod Nat (prod Nat (prod Nat Nat))) :
+theorem MAP2_Ind_tag_irrel {A B C : NonemptyType} (r r' : prod Nat (prod Nat (prod Nat Nat))) :
     ∀ (f : A -> B -> C) (lA : List A) (lB : List B), MAP2_Ind r f lA lB = MAP2_Ind r' f lA lB := by
   intro f lA
   induction lA with
@@ -2463,8 +2521,7 @@ theorem MAP2_Ind_tag_irrel {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C
   | cons h t ih => intro lB ; exact congrArg (fun z => f h (HD lB) :: z) (ih (TL lB))
 
 /-- On equal-length lists `zip`-then-`map` agrees with `MAP2_Ind`. -/
-theorem map2Ind_eq {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C]
-    (R : prod Nat (prod Nat (prod Nat Nat))) (f : A -> B -> C) :
+theorem map2Ind_eq {A B C : NonemptyType} (R : prod Nat (prod Nat (prod Nat Nat))) (f : A -> B -> C) :
     ∀ (lA : List A) (lB : List B), lA.length = lB.length →
       (List.zip lA lB).map (fun (a,b) => f a b) = MAP2_Ind R f lA lB := by
   intro lA
@@ -2480,7 +2537,7 @@ theorem map2Ind_eq {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C]
       rw [List.zip_cons_cons, List.map_cons, ih tb hlen]
       rfl
 
-theorem MAP2_def {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : (@MAP2 A B C _ _ _) = (@MAP2_HOL A B C _ _ _) := by
+theorem MAP2_def {A B C : NonemptyType} : (@MAP2 A B C) = (@MAP2_HOL A B C) := by
   unfold MAP2_HOL
   epsilon_elim
   · intro r
@@ -2505,21 +2562,21 @@ theorem MAP2_def {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : (@MAP2
       funext l
       rw [(hM r).2 h f t l, (hg r).2 h f t l, congrFun ih (TL l)]
 
-noncomputable def EL_HOL {A : Type*} [Nonempty A] : Nat -> (List A) -> A := @Classical.epsilon ((prod Nat Nat) -> Nat -> (List A) -> A) _ (fun EL' : (prod Nat Nat) -> Nat -> (List A) -> A => ∀ _18178 : prod Nat Nat, And (∀ l : List A, Eq (EL' _18178 (NUMERAL Nat.zero) l) (@HD A _ l)) (∀ n : Nat, ∀ l : List A, Eq (EL' _18178 (Nat.succ n) l) (EL' _18178 n (@TL A _ l)))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
+noncomputable def EL_HOL {A : NonemptyType} : Nat -> (List A) -> A := @epp ((prod Nat Nat) -> Nat -> (List A) -> A) (fun EL' : (prod Nat Nat) -> Nat -> (List A) -> A => ∀ _18178 : prod Nat Nat, And (∀ l : List A, Eq (EL' _18178 (NUMERAL Nat.zero) l) (@HD A l)) (∀ n : Nat, ∀ l : List A, Eq (EL' _18178 (Nat.succ n) l) (EL' _18178 n (@TL A l)))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
 
-noncomputable def EL_Ind {A : Type*} [Nonempty A] : (prod Nat Nat) -> Nat -> (List A) -> A :=
+noncomputable def EL_Ind {A : NonemptyType} : (prod Nat Nat) -> Nat -> (List A) -> A :=
   fun R n l => match n with
     | 0 => HD l
     | Nat.succ m => EL_Ind R m (TL l)
 
 /-- Within range, the ε-defined `EL_HOL` really is list indexing. -/
-theorem EL_HOL_get {A : Type*} [Nonempty A] :
+theorem EL_HOL_get {A : NonemptyType} :
     ∀ (n : Nat) (l : List A) (h : n < l.length), EL_HOL n l = l.get ⟨n, h⟩ := by
   set P := (fun EL' : prod ℕ ℕ → ℕ → List A → A ↦ ∀ _18178 : prod ℕ ℕ,
     (∀ l : List A, EL' _18178 (NUMERAL Nat.zero) l = HD l) ∧
     (∀ (n : ℕ) (l : List A), EL' _18178 (Nat.succ n) l = EL' _18178 n (TL l)))
-  set R := (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
-  have spec := @Classical.epsilon_spec _ P ⟨EL_Ind, by
+  set R := (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))
+  have spec := @epp_spec _ P ⟨EL_Ind, by
     intro _18178 ; exact ⟨fun _ => rfl, fun _ _ => rfl⟩⟩
   intro n
   induction n with
@@ -2537,19 +2594,19 @@ theorem EL_HOL_get {A : Type*} [Nonempty A] :
       exact ((spec R).2 n (b :: tb)).trans (ih tb h')
 
 open Classical in
-noncomputable def EL {A : Type*} [Nonempty A] : Nat -> (List A) -> A := fun n l =>
+noncomputable def EL {A : NonemptyType} : Nat -> (List A) -> A := fun n l =>
   if h : n < l.length then l.get ⟨n, h⟩ else EL_HOL n l
 
-theorem EL_def {A : Type*} [Nonempty A] : Eq (@EL A _) (@Classical.epsilon ((prod Nat Nat) -> Nat -> (List A) -> A) _ (fun EL' : (prod Nat Nat) -> Nat -> (List A) -> A => ∀ _18178 : prod Nat Nat, And (∀ l : List A, Eq (EL' _18178 (NUMERAL Nat.zero) l) (@HD A _ l)) (∀ n : Nat, ∀ l : List A, Eq (EL' _18178 (Nat.succ n) l) (EL' _18178 n (@TL A _ l)))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))) := by
+theorem EL_def {A : NonemptyType} : Eq (@EL A) (@epp ((prod Nat Nat) -> Nat -> (List A) -> A) (fun EL' : (prod Nat Nat) -> Nat -> (List A) -> A => ∀ _18178 : prod Nat Nat, And (∀ l : List A, Eq (EL' _18178 (NUMERAL Nat.zero) l) (@HD A l)) (∀ n : Nat, ∀ l : List A, Eq (EL' _18178 (Nat.succ n) l) (EL' _18178 n (@TL A l)))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))) := by
   funext n l
   change (if h : n < l.length then l.get ⟨n, h⟩ else EL_HOL n l) = EL_HOL n l
   by_cases h : n < l.length
   · rw [dif_pos h] ; exact (EL_HOL_get n l h).symm
   · rw [dif_neg h]
 
-open Classical in noncomputable def FILTER {A : Type*} [Nonempty A] : (A -> Prop) -> (List A) -> List A := fun P l => @List.filter A P l
+open Classical in noncomputable def FILTER {A : NonemptyType} : (A -> Prop) -> (List A) -> List A := fun P l => @List.filter A P l
 
-theorem FILTER_def {A : Type*} [Nonempty A] : Eq (@FILTER A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> Prop) -> (List A) -> List A) _ (fun FILTER' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> Prop) -> (List A) -> List A => ∀ _18185 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (∀ P : A -> Prop, Eq (FILTER' _18185 P (@NIL A _)) (@NIL A _)) (∀ h : A, ∀ P : A -> Prop, ∀ t : List A, Eq (FILTER' _18185 P (@List.cons A h t)) (@COND (List A) _ (P h) (@List.cons A h (FILTER' _18185 P t)) (FILTER' _18185 P t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
+theorem FILTER_def {A : NonemptyType} : Eq (@FILTER A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> Prop) -> (List A) -> List A) (fun FILTER' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> Prop) -> (List A) -> List A => ∀ _18185 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), And (∀ P : A -> Prop, Eq (FILTER' _18185 P (@NIL A)) (@NIL A)) (∀ h : A, ∀ P : A -> Prop, ∀ t : List A, Eq (FILTER' _18185 P (@List.cons A h t)) (@COND (List A) (P h) (@List.cons A h (FILTER' _18185 P t)) (FILTER' _18185 P t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
   unfold FILTER
   epsilon_elim
   · intros B
@@ -2577,13 +2634,13 @@ theorem FILTER_def {A : Type*} [Nonempty A] : Eq (@FILTER A _) (@Classical.epsil
       rw[hQf]
       exact hQ
 
-noncomputable def ASSOC_HOL {A B : Type*} [Nonempty A] [Nonempty B] : A -> (List (prod A B)) -> B := @Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat Nat)))) -> A -> (List (prod A B)) -> B) _ (fun ASSOC' : (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) -> A -> (List (prod A B)) -> B => ∀ _18192 : prod Nat (prod Nat (prod Nat (prod Nat Nat))), ∀ h : prod A B, ∀ a : A, ∀ t : List (prod A B), Eq (ASSOC' _18192 a (@List.cons (prod A B) h t)) (@COND B _ (Eq (@prod_fst A B _ _ h) a) (@prod_snd A B _ _ h) (ASSOC' _18192 a t))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))
+noncomputable def ASSOC_HOL {A B : NonemptyType} : A -> (List (prod A B)) -> B := @epp ((prod Nat (prod Nat (prod Nat (prod Nat Nat)))) -> A -> (List (prod A B)) -> B) (fun ASSOC' : (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) -> A -> (List (prod A B)) -> B => ∀ _18192 : prod Nat (prod Nat (prod Nat (prod Nat Nat))), ∀ h : prod A B, ∀ a : A, ∀ t : List (prod A B), Eq (ASSOC' _18192 a (@List.cons (prod A B) h t)) (@COND B (Eq (@prod_fst A B h) a) (@prod_snd A B h) (ASSOC' _18192 a t))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero))))))))))))
 
-open Classical in noncomputable def ASSOC {A B : Type*} [Nonempty A] [Nonempty B] : A -> (List (prod A B)) -> B := fun a l => match l with
+open Classical in noncomputable def ASSOC {A B : NonemptyType} : A -> (List (prod A B)) -> B := fun a l => match l with
 | [] => ASSOC_HOL a []
 | (a',b)::l' => if a = a' then b else ASSOC a l'
 
-theorem ASSOC_def {A B : Type*} [Nonempty A] [Nonempty B] : (@ASSOC A B _ _) = (@ASSOC_HOL A B _ _) := by
+theorem ASSOC_def {A B : NonemptyType} : (@ASSOC A B) = (@ASSOC_HOL A B) := by
   unfold ASSOC_HOL
   funext a l
   epsilon_align_partial (fun l : List (prod A B) => l = [])
@@ -2611,12 +2668,12 @@ theorem ASSOC_def {A B : Type*} [Nonempty A] [Nonempty B] : (@ASSOC A B _ _) = (
       specialize h2 hd a' t
       simp_all only [forall_eq]
 
-noncomputable def ITLIST2 {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : (A -> B -> C -> C) -> (List A) -> (List B) -> C -> C := fun f lA lB c =>
+noncomputable def ITLIST2 {A B C : NonemptyType} : (A -> B -> C -> C) -> (List A) -> (List B) -> C -> C := fun f lA lB c =>
 match lA with
 |[] => c
 |a::l => (f a (HD lB) (ITLIST2 f l (TL lB) c))
 
-theorem ITLIST2_def {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : Eq (@ITLIST2 A B C _ _ _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> B -> C -> C) -> (List A) -> (List B) -> C -> C) _ (fun ITLIST2' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> B -> C -> C) -> (List A) -> (List B) -> C -> C => ∀ _18201 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), And (∀ f : A -> B -> C -> C, ∀ l2 : List B, ∀ b : C, Eq (ITLIST2' _18201 f (@NIL A _) l2 b) b) (∀ h1' : A, ∀ f : A -> B -> C -> C, ∀ t1 : List A, ∀ l2 : List B, ∀ b : C, Eq (ITLIST2' _18201 f (@List.cons A h1' t1) l2 b) (f h1' (@HD B _ l2) (ITLIST2' _18201 f t1 (@TL B _ l2) b)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))))))))) := by
+theorem ITLIST2_def {A B C : NonemptyType} : Eq (@ITLIST2 A B C) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> B -> C -> C) -> (List A) -> (List B) -> C -> C) (fun ITLIST2' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> B -> C -> C) -> (List A) -> (List B) -> C -> C => ∀ _18201 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), And (∀ f : A -> B -> C -> C, ∀ l2 : List B, ∀ b : C, Eq (ITLIST2' _18201 f (@NIL A) l2 b) b) (∀ h1' : A, ∀ f : A -> B -> C -> C, ∀ t1 : List A, ∀ l2 : List B, ∀ b : C, Eq (ITLIST2' _18201 f (@List.cons A h1' t1) l2 b) (f h1' (@HD B l2) (ITLIST2' _18201 f t1 (@TL B l2) b)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))))))))) := by
   epsilon_elim
   · epsilon_align_1_total_rec_nat
   · intro g hI hg
@@ -2631,18 +2688,18 @@ theorem ITLIST2_def {A B C : Type*} [Nonempty A] [Nonempty B] [Nonempty C] : Eq 
       rw [(hI).2 head f tail lB b, (hg).2 head f tail lB b]
       exact congrArg (fun z => f head (HD lB) z) (congrFun (congrFun tail_ih (TL lB)) b)
 
-noncomputable def ZIP_HOL {A B : Type*} [Nonempty A] [Nonempty B] := @Classical.epsilon ((prod Nat (prod Nat Nat)) -> (List A) -> (List B) -> List (prod A B)) _ (fun ZIP' : (prod Nat (prod Nat Nat)) -> (List A) -> (List B) -> List (prod A B) => ∀ _18205 : prod Nat (prod Nat Nat), And (∀ l2 : List B, Eq (ZIP' _18205 (@NIL A _) l2) (@NIL (prod A B) _)) (∀ h1' : A, ∀ t1 : List A, ∀ l2 : List B, Eq (ZIP' _18205 (@List.cons A h1' t1) l2) (@List.cons (prod A B) (@prod_mk A B _ _ h1' (@HD B _ l2)) (ZIP' _18205 t1 (@TL B _ l2))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))
+noncomputable def ZIP_HOL {A B : NonemptyType} := @epp ((prod Nat (prod Nat Nat)) -> (List A) -> (List B) -> List (prod A B)) (fun ZIP' : (prod Nat (prod Nat Nat)) -> (List A) -> (List B) -> List (prod A B) => ∀ _18205 : prod Nat (prod Nat Nat), And (∀ l2 : List B, Eq (ZIP' _18205 (@NIL A) l2) (@NIL (prod A B))) (∀ h1' : A, ∀ t1 : List A, ∀ l2 : List B, Eq (ZIP' _18205 (@List.cons A h1' t1) l2) (@List.cons (prod A B) (@prod_mk A B h1' (@HD B l2)) (ZIP' _18205 t1 (@TL B l2))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))
 
-noncomputable def ZIP_Ind {A B : Type*} [Nonempty A] [Nonempty B] : ((prod Nat (prod Nat Nat)) -> (List A) -> (List B) -> List (prod A B)) := fun R lA lB => match lA with
+noncomputable def ZIP_Ind {A B : NonemptyType} : ((prod Nat (prod Nat Nat)) -> (List A) -> (List B) -> List (prod A B)) := fun R lA lB => match lA with
     | [] => []
     | h::t => prod_mk h (HD lB) :: ZIP_Ind R t (TL lB)
 
 @[simp]
-theorem ZIP_HOL_empty {A B : Type*} [Nonempty A] [Nonempty B] : ∀ l : List B, ZIP_HOL (@NIL A _) l = [] := by
+theorem ZIP_HOL_empty {A B : NonemptyType} : ∀ l : List B, ZIP_HOL (@NIL A) l = [] := by
   intro lB
   set P := (fun ZIP' : prod ℕ (prod ℕ ℕ) → List A → List B → List (prod A B)  ↦ ∀ (_18205 : prod ℕ (prod ℕ ℕ)), (∀ (l2 : List B), ZIP' _18205 NIL l2 = NIL) ∧ ∀ (h1' : A) (t1 : List A) (l2 : List B), ZIP' _18205 (h1' :: t1) l2 = prod_mk h1' (HD l2) :: ZIP' _18205 t1 (TL l2))
   set R := (prod_mk (NUMERAL (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (prod_mk (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))
-  have spec := @Classical.epsilon_spec _ P ⟨ZIP_Ind ,by
+  have spec := @epp_spec _ P ⟨ZIP_Ind ,by
   intro _18205
   apply And.intro
   · intro l2
@@ -2652,21 +2709,21 @@ theorem ZIP_HOL_empty {A B : Type*} [Nonempty A] [Nonempty B] : ∀ l : List B, 
   have := (spec R).1 lB
   exact this
 
-instance {A B : Type*} [Nonempty A] [Nonempty B] : CoeSort (List (A × B)) (List (prod A B)) := ⟨fun x => x⟩
+instance {A B : NonemptyType} : CoeSort (List (A × B)) (List (prod A B)) := ⟨fun x => x⟩
 
-instance {A B : Type*} [Nonempty A] [Nonempty B] : CoeSort (List (prod A B)) (List (A × B)) := ⟨fun x => x⟩
+instance {A B : NonemptyType} : CoeSort (List (prod A B)) (List (A × B)) := ⟨fun x => x⟩
 
-noncomputable def ZIP {A B : Type*} [Nonempty A] [Nonempty B] : (List A) -> (List B) -> List (prod A B) :=
+noncomputable def ZIP {A B : NonemptyType} : (List A) -> (List B) -> List (prod A B) :=
   fun lA lB => if lA.length = lB.length then List.zip lA lB else ZIP_HOL lA lB
 
 /-- `ZIP_HOL` is forced to agree with the structurally recursive `ZIP_Ind`. -/
-theorem ZIP_HOL_eq_ZIP_Ind {A B : Type*} [Nonempty A] [Nonempty B] :
+theorem ZIP_HOL_eq_ZIP_Ind {A B : NonemptyType} :
     ∀ (lA : List A) (lB : List B), ZIP_HOL lA lB = ZIP_Ind
       (prod_mk (NUMERAL (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (prod_mk (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))
       lA lB := by
   set P := (fun ZIP' : prod ℕ (prod ℕ ℕ) → List A → List B → List (prod A B)  ↦ ∀ (_18205 : prod ℕ (prod ℕ ℕ)), (∀ (l2 : List B), ZIP' _18205 NIL l2 = NIL) ∧ ∀ (h1' : A) (t1 : List A) (l2 : List B), ZIP' _18205 (h1' :: t1) l2 = prod_mk h1' (HD l2) :: ZIP' _18205 t1 (TL l2))
   set R := (prod_mk (NUMERAL (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (prod_mk (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero))))))))))
-  have spec := @Classical.epsilon_spec _ P ⟨ZIP_Ind, by
+  have spec := @epp_spec _ P ⟨ZIP_Ind, by
     intro _18205 ; exact ⟨fun _ => rfl, fun _ _ _ => rfl⟩⟩
   intro lA
   induction lA with
@@ -2677,8 +2734,7 @@ theorem ZIP_HOL_eq_ZIP_Ind {A B : Type*} [Nonempty A] [Nonempty B] :
       (congrArg (fun z => prod_mk h (HD lB) :: z) (ih (TL lB)))
 
 /-- `ZIP_Ind` ignores its numeric tag. -/
-theorem ZIP_Ind_tag_irrel {A B : Type*} [Nonempty A] [Nonempty B]
-    (r r' : prod Nat (prod Nat Nat)) :
+theorem ZIP_Ind_tag_irrel {A B : NonemptyType} (r r' : prod Nat (prod Nat Nat)) :
     ∀ (lA : List A) (lB : List B), ZIP_Ind r lA lB = ZIP_Ind r' lA lB := by
   intro lA
   induction lA with
@@ -2688,7 +2744,7 @@ theorem ZIP_Ind_tag_irrel {A B : Type*} [Nonempty A] [Nonempty B]
     exact congrArg (fun z => prod_mk h (HD lB) :: z) (ih (TL lB))
 
 /-- On equal-length lists `List.zip` satisfies the same recursion as `ZIP_Ind`. -/
-theorem zipInd_eq {A B : Type*} [Nonempty A] [Nonempty B] (R : prod Nat (prod Nat Nat)) :
+theorem zipInd_eq {A B : NonemptyType} (R : prod Nat (prod Nat Nat)) :
     ∀ (lA : List A) (lB : List B), lA.length = lB.length → List.zip lA lB = ZIP_Ind R lA lB := by
   intro lA
   induction lA with
@@ -2703,7 +2759,7 @@ theorem zipInd_eq {A B : Type*} [Nonempty A] [Nonempty B] (R : prod Nat (prod Na
       rw [List.zip_cons_cons, ih tb hlen]
       rfl
 
-theorem ZIP_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@ZIP A B _ _) (@ZIP_HOL A B _ _) := by
+theorem ZIP_def {A B : NonemptyType} : Eq (@ZIP A B) (@ZIP_HOL A B) := by
   unfold ZIP_HOL
   epsilon_elim
   · intro r
@@ -2715,7 +2771,7 @@ theorem ZIP_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@ZIP A B _ _) (@ZI
       · rw [if_neg h]
         exact (ZIP_HOL_eq_ZIP_Ind lA lB).trans (ZIP_Ind_tag_irrel _ r lA lB)
     refine ⟨fun l2 => ?_, fun h t l2 => ?_⟩
-    · change ZIP NIL l2 = NIL
+    · change ZIP NIL l2 = @NIL (prod A B)
       rw [hZIP] ; rfl
     · change ZIP (h :: t) l2 = prod_mk h (HD l2) :: ZIP t (TL l2)
       rw [hZIP, hZIP] ; rfl
@@ -2725,9 +2781,9 @@ theorem ZIP_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@ZIP A B _ _) (@ZI
     | nil => exact ((hZ r).1 lB).trans ((hf r).1 lB).symm
     | cons h t ih => rw [(hZ r).2 h t lB, (hf r).2 h t lB, ih]
 
-open Classical in noncomputable def ALLPAIRS {A B : Type*} [Nonempty A] [Nonempty B] : (A -> B -> Prop) -> (List A) -> (List B) -> Prop := fun R lA lB => lA.all (fun a => lB.all (fun b => R a b))
+open Classical in noncomputable def ALLPAIRS {A B : NonemptyType} : (A -> B -> Prop) -> (List A) -> (List B) -> Prop := fun R lA lB => lA.all (fun a => lB.all (fun b => R a b))
 
-theorem ALLPAIRS_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@ALLPAIRS A B _ _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop) _ (fun ALLPAIRS' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop => ∀ _18213 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), And (∀ f : A -> B -> Prop, ∀ l : List B, Eq (ALLPAIRS' _18213 f (@NIL A _) l) True) (∀ h : A, ∀ f : A -> B -> Prop, ∀ t : List A, ∀ l : List B, Eq (ALLPAIRS' _18213 f (@List.cons A h t) l) (And (@ALL B _ (f h) l) (ALLPAIRS' _18213 f t l)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))))) := by
+theorem ALLPAIRS_def {A B : NonemptyType} : Eq (@ALLPAIRS A B) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop) (fun ALLPAIRS' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> B -> Prop) -> (List A) -> (List B) -> Prop => ∀ _18213 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), And (∀ f : A -> B -> Prop, ∀ l : List B, Eq (ALLPAIRS' _18213 f (@NIL A) l) True) (∀ h : A, ∀ f : A -> B -> Prop, ∀ t : List A, ∀ l : List B, Eq (ALLPAIRS' _18213 f (@List.cons A h t) l) (And (@ALL B (f h) l) (ALLPAIRS' _18213 f t l)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))))))))))) := by
   epsilon_elim
   · intro r
     constructor
@@ -2741,17 +2797,17 @@ theorem ALLPAIRS_def {A B : Type*} [Nonempty A] [Nonempty B] : Eq (@ALLPAIRS A B
       funext l
       rw [(hA r).2 h f t l, (hg r).2 h f t l, congrFun ih l]
 
-noncomputable def PAIRWISE {A : Type*} [Nonempty A] : (A -> A -> Prop) -> (List A) -> Prop := List.Pairwise
+noncomputable def PAIRWISE {A : NonemptyType} : (A -> A -> Prop) -> (List A) -> Prop := List.Pairwise
 
-theorem PAIRWISE_def {A : Type*} [Nonempty A] : Eq (@PAIRWISE A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> A -> Prop) -> (List A) -> Prop) _ (fun PAIRWISE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> A -> Prop) -> (List A) -> Prop => ∀ _18220 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), And (∀ r : A -> A -> Prop, Eq (PAIRWISE' _18220 r (@NIL A _)) True) (∀ h : A, ∀ r : A -> A -> Prop, ∀ t : List A, Eq (PAIRWISE' _18220 r (@List.cons A h t)) (And (@ALL A _ (r h) t) (PAIRWISE' _18220 r t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))))) := by
+theorem PAIRWISE_def {A : NonemptyType} : Eq (@PAIRWISE A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> A -> Prop) -> (List A) -> Prop) (fun PAIRWISE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (A -> A -> Prop) -> (List A) -> Prop => ∀ _18220 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), And (∀ r : A -> A -> Prop, Eq (PAIRWISE' _18220 r (@NIL A)) True) (∀ h : A, ∀ r : A -> A -> Prop, ∀ t : List A, Eq (PAIRWISE' _18220 r (@List.cons A h t)) (And (@ALL A (r h) t) (PAIRWISE' _18220 r t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))))) := by
   unfold PAIRWISE NIL ALL
   epsilon_align_total
 
-def list_of_seq {A : Type*} [Nonempty A] : (Nat -> A) -> Nat -> List A := fun f n => let
+def list_of_seq {A : NonemptyType} : (Nat -> A) -> Nat -> List A := fun f n => let
   F : (Fin n) → A := fun i => (f i.val)
 @List.ofFn A n F
 
-theorem list_of_seq_def {A : Type*} [Nonempty A] : Eq (@list_of_seq A _) (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (Nat -> A) -> Nat -> List A) _ (fun list_of_seq' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (Nat -> A) -> Nat -> List A => ∀ _18227 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))), And (∀ s : Nat -> A, Eq (list_of_seq' _18227 s (NUMERAL Nat.zero)) (@NIL A _)) (∀ s : Nat -> A, ∀ n : Nat, Eq (list_of_seq' _18227 s (Nat.succ n)) (@APPEND A _ (list_of_seq' _18227 s n) (@List.cons A (s n) (@NIL A _))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero))))))))))))))))))) := by
+theorem list_of_seq_def {A : NonemptyType} : Eq (@list_of_seq A) (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (Nat -> A) -> Nat -> List A) (fun list_of_seq' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (Nat -> A) -> Nat -> List A => ∀ _18227 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))), And (∀ s : Nat -> A, Eq (list_of_seq' _18227 s (NUMERAL Nat.zero)) (@NIL A)) (∀ s : Nat -> A, ∀ n : Nat, Eq (list_of_seq' _18227 s (Nat.succ n)) (@APPEND A (list_of_seq' _18227 s n) (@List.cons A (s n) (@NIL A))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero))))))))))))))))))) := by
   epsilon_elim
   · intro r
     refine ⟨fun s => ?_, fun s n => ?_⟩
@@ -2791,7 +2847,7 @@ lemma DIST_TRIANGLE (x y z : Nat) : DIST (x,z) ≤  DIST (x,y) + DIST (y,z) := b
 def is_nadd : (Nat -> Nat) -> Prop := fun f : Nat -> Nat =>
   ∃ B : Nat, ∀ m n : Nat, DIST ((m * (f n)),(n *(f m))) ≤ (B * (m + n))
 
-theorem is_nadd_def : Eq is_nadd (fun _23343 : Nat -> Nat => ∃ B : Nat, ∀ m : Nat, ∀ n : Nat, Nat.le (DIST (@prod_mk Nat Nat _ _ (Nat.mul m (_23343 n)) (Nat.mul n (_23343 m)))) (Nat.mul B (Nat.add m n))) := Eq.refl is_nadd
+theorem is_nadd_def : Eq is_nadd (fun _23343 : Nat -> Nat => ∃ B : Nat, ∀ m : Nat, ∀ n : Nat, Nat.le (DIST (@prod_mk Nat Nat (Nat.mul m (_23343 n)) (Nat.mul n (_23343 m)))) (Nat.mul B (Nat.add m n))) := Eq.refl is_nadd
 
 --non-emptiness condition of is_nadd
 theorem is_nadd_times (n : Nat) : is_nadd (fun x ↦ n * x) := by
@@ -2815,7 +2871,7 @@ theorem axiom_20_aux : ∀ (r : Nat -> Nat), (is_nadd r) → ((dest_nadd (mk_nad
 
 def nadd_eq : nadd -> nadd -> Prop :=
   fun f : nadd => fun g : nadd => ∃ B : Nat, ∀ n : Nat, DIST ((dest_nadd f n, dest_nadd g n)) ≤ B
-theorem nadd_eq_def : Eq nadd_eq (fun _23362 : nadd => fun _23363 : nadd => ∃ B : Nat, ∀ n : Nat, Nat.le (DIST (@prod_mk Nat Nat _ _ (dest_nadd _23362 n) (dest_nadd _23363 n))) B) := Eq.refl nadd_eq
+theorem nadd_eq_def : Eq nadd_eq (fun _23362 : nadd => fun _23363 : nadd => ∃ B : Nat, ∀ n : Nat, Nat.le (DIST (@prod_mk Nat Nat (dest_nadd _23362 n) (dest_nadd _23363 n))) B) := Eq.refl nadd_eq
 
 theorem nadd_eq_rfl (f : nadd) : nadd_eq f f := by
   unfold nadd_eq DIST ; exact ⟨0,by lia⟩
@@ -2924,8 +2980,8 @@ noncomputable instance : Mul nadd := ⟨nadd_mul⟩
 noncomputable def nadd_rinv : nadd -> (Nat -> Nat) := fun f : nadd => fun n : Nat => (n * n) / (dest_nadd f n)
 theorem nadd_rinv_def : Eq nadd_rinv (fun _23548 : nadd => fun n : Nat => Nat.div (Nat.mul n n) (dest_nadd _23548 n)) := Eq.refl nadd_rinv
 
-noncomputable def nadd_inv : nadd -> nadd := fun f : nadd => @COND nadd _ (nadd_eq f (nadd_of_num (NUMERAL Nat.zero))) (nadd_of_num (NUMERAL Nat.zero)) (mk_nadd (nadd_rinv f))
-theorem nadd_inv_def : Eq nadd_inv (fun _23562 : nadd => @COND nadd _ (nadd_eq _23562 (nadd_of_num (NUMERAL Nat.zero))) (nadd_of_num (NUMERAL Nat.zero)) (mk_nadd (nadd_rinv _23562))) := Eq.refl nadd_inv
+noncomputable def nadd_inv : nadd -> nadd := fun f : nadd => @COND nadd (nadd_eq f (nadd_of_num (NUMERAL Nat.zero))) (nadd_of_num (NUMERAL Nat.zero)) (mk_nadd (nadd_rinv f))
+theorem nadd_inv_def : Eq nadd_inv (fun _23562 : nadd => @COND nadd (nadd_eq _23562 (nadd_of_num (NUMERAL Nat.zero))) (nadd_of_num (NUMERAL Nat.zero)) (mk_nadd (nadd_rinv _23562))) := Eq.refl nadd_inv
 noncomputable instance : Inv nadd := ⟨nadd_inv⟩
 
 theorem nadd_add_lcancel_Eq f1 f2 f3 : nadd_add f1 f2 = nadd_add f1 f3 → f2 = f3 := by
@@ -2958,15 +3014,15 @@ hreal is the type of nearly additive (aka nearly multiplicative) sequences on th
 For more info, see Eudoxus reals: https://ncatlab.org/nlab/show/Eudoxus+real+number
 -/
 
-def hreal := QUOTIENT nadd_eq
-instance : Nonempty hreal := instNonemptyQUOTIENT nadd_eq
+def hreal := @QUOTIENT nadd nadd_eq
+instance : Nonempty hreal := @instNonemptyQUOTIENT nadd nadd_eq
 
-noncomputable def mk_hreal : (nadd -> Prop) -> hreal := mk_quotient nadd_eq
-def dest_hreal : hreal -> nadd -> Prop := dest_quotient nadd_eq
+noncomputable def mk_hreal : (nadd -> Prop) -> hreal := @mk_quotient nadd nadd_eq
+def dest_hreal : hreal -> nadd -> Prop := @dest_quotient nadd nadd_eq
 
-theorem axiom_21 : ∀ (a : hreal), Eq (mk_hreal (dest_hreal a)) a := mk_dest_quotient nadd_eq
+theorem axiom_21 : ∀ (a : hreal), Eq (mk_hreal (dest_hreal a)) a := @mk_dest_quotient nadd nadd_eq
 
-theorem axiom_22 : ∀ (r : nadd -> Prop), Eq ((fun s : nadd -> Prop => ∃ x : nadd, Eq s (nadd_eq x)) r) (Eq (dest_hreal (mk_hreal r)) r) := dest_mk_quotient nadd_eq
+theorem axiom_22 : ∀ (r : nadd -> Prop), Eq ((fun s : nadd -> Prop => ∃ x : nadd, Eq s (nadd_eq x)) r) (Eq (dest_hreal (mk_hreal r)) r) := @dest_mk_quotient nadd nadd_eq
 theorem axiom_22_aux : ∀ (r : nadd -> Prop), ((fun s : nadd -> Prop => ∃ x : nadd, s = (nadd_eq x)) r) → ((dest_hreal (mk_hreal r)) = r) := fun r => (Iff.of_eq (axiom_22 r)).1
 
 noncomputable def hreal_of_num : Nat -> hreal := fun m : Nat => mk_hreal (fun u : nadd => nadd_eq (nadd_of_num m) u)
@@ -3016,9 +3072,9 @@ theorem hreal_add_of_mk_hreal p q :
   unfold hreal_add ; congr ; funext u ; apply Eq.propIntro
   · rintro ⟨x,y,⟨h_l,⟨h_1,h_2⟩⟩⟩
     unfold dest_hreal mk_hreal at h_1 h_2
-    have h_aux := (Iff.of_eq (dest_mk_quotient nadd_eq (nadd_eq p))).1 (is_eq_class_of nadd_eq p)
+    have h_aux := (Iff.of_eq (@dest_mk_quotient nadd nadd_eq (nadd_eq p))).1 (@is_eq_class_of nadd nadd_eq p)
     rw[h_aux] at h_1 ; clear h_aux
-    have h_aux := (Iff.of_eq (dest_mk_quotient nadd_eq (nadd_eq q))).1 (is_eq_class_of nadd_eq q)
+    have h_aux := (Iff.of_eq (@dest_mk_quotient nadd nadd_eq (nadd_eq q))).1 (@is_eq_class_of nadd nadd_eq q)
     rw[h_aux] at h_2 ; clear h_aux
     refine nadd_eq_trans (nadd_add p q) (nadd_add x y) u ?_ h_l
     exact nadd_add_proper _ _ _ _ h_1 h_2
@@ -3027,16 +3083,16 @@ theorem hreal_add_of_mk_hreal p q :
     constructor
     · exact h
     · constructor
-      · have h_aux := (Iff.of_eq (dest_mk_quotient nadd_eq (nadd_eq p))).1 (is_eq_class_of nadd_eq p)
+      · have h_aux := (Iff.of_eq (@dest_mk_quotient nadd nadd_eq (nadd_eq p))).1 (@is_eq_class_of nadd nadd_eq p)
         unfold dest_hreal mk_hreal
         rw[h_aux] ; exact nadd_eq_rfl p
-      · have h_aux := (Iff.of_eq (dest_mk_quotient nadd_eq (nadd_eq q))).1 (is_eq_class_of nadd_eq q)
+      · have h_aux := (Iff.of_eq (@dest_mk_quotient nadd nadd_eq (nadd_eq q))).1 (@is_eq_class_of nadd nadd_eq q)
         unfold dest_hreal mk_hreal
         rw[h_aux] ; exact nadd_eq_rfl q
 
 @[simp]
-theorem mk_hreal_nadd_eq p : mk_hreal (nadd_eq (elt_of _ p)) = p := by
-  apply mk_quotient_elt_of
+theorem mk_hreal_nadd_eq p : mk_hreal (nadd_eq (@elt_of nadd nadd_eq p)) = p := by
+  apply @mk_quotient_elt_of nadd nadd_eq
       (Rrefl := nadd_eq_rfl)
       (Rsymm := fun a b => propext ⟨nadd_eq_symm a b, nadd_eq_symm b a⟩)
       (Rtrans := nadd_eq_trans)
@@ -3052,10 +3108,10 @@ theorem hreal_add_lcancel p q r : hreal_add p r = hreal_add q r -> p = q := by
   rw [← mk_hreal_nadd_eq p, ← mk_hreal_nadd_eq q, ← mk_hreal_nadd_eq r,
       hreal_add_of_mk_hreal, hreal_add_of_mk_hreal] at h
   unfold mk_hreal mk_quotient at h
-  have h2 := mk_inj _ _ _ (is_eq_class_of nadd_eq _) (is_eq_class_of nadd_eq _) h
-  have h3 : nadd_eq (nadd_add (elt_of _ p) (elt_of _ r)) (nadd_add (elt_of _ q) (elt_of _ r)) := by
-    apply eq_class_intro (Rsymm := fun a b => propext ⟨nadd_eq_symm a b, nadd_eq_symm b a⟩) (Rrefl := nadd_eq_rfl) ; exact h2
-  rw [nadd_add_sym (elt_of _ p) (elt_of _ r), nadd_add_sym (elt_of _ q) (elt_of _ r)] at h3
+  have h2 := mk_inj _ _ _ (@is_eq_class_of nadd nadd_eq _) (@is_eq_class_of nadd nadd_eq _) h
+  have h3 : nadd_eq (nadd_add (@elt_of nadd nadd_eq p) (elt_of _ r)) (nadd_add (elt_of _ q) (elt_of _ r)) := by
+    apply @eq_class_intro nadd nadd_eq (Rsymm := fun a b => propext ⟨nadd_eq_symm a b, nadd_eq_symm b a⟩) (Rrefl := nadd_eq_rfl) ; exact h2
+  rw [nadd_add_sym (@elt_of nadd nadd_eq p) (elt_of _ r), nadd_add_sym (elt_of _ q) (elt_of _ r)] at h3
   have h4 := nadd_add_lcancel_nadd_eq _ _ _ h3
   apply eq_class_intro_elt (Rrefl := nadd_eq_rfl) (Rsymm := fun a b => propext ⟨nadd_eq_symm a b, nadd_eq_symm b a⟩) (Rtrans := nadd_eq_trans)
   exact h4
@@ -3063,8 +3119,8 @@ theorem hreal_add_lcancel p q r : hreal_add p r = hreal_add q r -> p = q := by
 noncomputable def hreal_mul : hreal -> hreal -> hreal := fun x : hreal => fun y : hreal => mk_hreal (fun u : nadd => ∃ x' : nadd, ∃ y' : nadd, And (nadd_eq (nadd_mul x' y') u) (And (dest_hreal x x') (dest_hreal y y')))
 
 theorem hreal_mul_def : Eq hreal_mul (fun x : hreal => fun y : hreal => mk_hreal (fun u : nadd => ∃ x' : nadd, ∃ y' : nadd, And (nadd_eq (nadd_mul x' y') u) (And (dest_hreal x x') (dest_hreal y y')))) := Eq.refl hreal_mul
-noncomputable def hreal_le : hreal -> hreal -> Prop := fun x : hreal => fun y : hreal => @Classical.epsilon Prop _ (fun u : Prop => ∃ x' : nadd, ∃ y' : nadd, And (Eq (nadd_le x' y') u) (And (dest_hreal x x') (dest_hreal y y')))
-theorem hreal_le_def : Eq hreal_le (fun x : hreal => fun y : hreal => @Classical.epsilon Prop _ (fun u : Prop => ∃ x' : nadd, ∃ y' : nadd, And (Eq (nadd_le x' y') u) (And (dest_hreal x x') (dest_hreal y y')))) := Eq.refl hreal_le
+noncomputable def hreal_le : hreal -> hreal -> Prop := fun x : hreal => fun y : hreal => @epp Prop (fun u : Prop => ∃ x' : nadd, ∃ y' : nadd, And (Eq (nadd_le x' y') u) (And (dest_hreal x x') (dest_hreal y y')))
+theorem hreal_le_def : Eq hreal_le (fun x : hreal => fun y : hreal => @epp Prop (fun u : Prop => ∃ x' : nadd, ∃ y' : nadd, And (Eq (nadd_le x' y') u) (And (dest_hreal x x') (dest_hreal y y')))) := Eq.refl hreal_le
 noncomputable def hreal_inv : hreal -> hreal := fun x : hreal => mk_hreal (fun u : nadd => ∃ x' : nadd, And (nadd_eq (nadd_inv x') u) (dest_hreal x x'))
 theorem hreal_inv_def : Eq hreal_inv (fun x : hreal => mk_hreal (fun u : nadd => ∃ x' : nadd, And (nadd_eq (nadd_inv x') u) (dest_hreal x x'))) := Eq.refl hreal_inv
 
@@ -3073,14 +3129,14 @@ theorem hreal_inv_def : Eq hreal_inv (fun x : hreal => mk_hreal (fun u : nadd =>
 treal is just the product type `hreal × hreal`
 -/
 
-noncomputable def treal_of_num : Nat -> prod hreal hreal := fun _23807 : Nat => @prod_mk hreal hreal _ _ (hreal_of_num _23807) (hreal_of_num (NUMERAL Nat.zero))
-theorem treal_of_num_def : Eq treal_of_num (fun _23807 : Nat => @prod_mk hreal hreal _ _ (hreal_of_num _23807) (hreal_of_num (NUMERAL Nat.zero))) := Eq.refl treal_of_num
+noncomputable def treal_of_num : Nat -> prod hreal hreal := fun _23807 : Nat => @prod_mk hreal hreal (hreal_of_num _23807) (hreal_of_num (NUMERAL Nat.zero))
+theorem treal_of_num_def : Eq treal_of_num (fun _23807 : Nat => @prod_mk hreal hreal (hreal_of_num _23807) (hreal_of_num (NUMERAL Nat.zero))) := Eq.refl treal_of_num
 
-noncomputable def treal_neg : (prod hreal hreal) -> prod hreal hreal := fun _23812 : prod hreal hreal => @prod_mk hreal hreal _ _ (@prod_snd hreal hreal _ _ _23812) (@prod_fst hreal hreal _ _ _23812)
-theorem treal_neg_def : Eq treal_neg (fun _23812 : prod hreal hreal => @prod_mk hreal hreal _ _ (@prod_snd hreal hreal _ _ _23812) (@prod_fst hreal hreal _ _ _23812)) := Eq.refl treal_neg
+noncomputable def treal_neg : (prod hreal hreal) -> prod hreal hreal := fun _23812 : prod hreal hreal => @prod_mk hreal hreal (@prod_snd hreal hreal _23812) (@prod_fst hreal hreal _23812)
+theorem treal_neg_def : Eq treal_neg (fun _23812 : prod hreal hreal => @prod_mk hreal hreal (@prod_snd hreal hreal _23812) (@prod_fst hreal hreal _23812)) := Eq.refl treal_neg
 
-noncomputable def treal_add : (prod hreal hreal) -> (prod hreal hreal) -> prod hreal hreal := fun _23821 : prod hreal hreal => fun _23822 : prod hreal hreal => @prod_mk hreal hreal _ _ (hreal_add (@prod_fst hreal hreal _ _ _23821) (@prod_fst hreal hreal _ _ _23822)) (hreal_add (@prod_snd hreal hreal _ _ _23821) (@prod_snd hreal hreal _ _ _23822))
-theorem treal_add_def : Eq treal_add (fun _23821 : prod hreal hreal => fun _23822 : prod hreal hreal => @prod_mk hreal hreal _ _ (hreal_add (@prod_fst hreal hreal _ _ _23821) (@prod_fst hreal hreal _ _ _23822)) (hreal_add (@prod_snd hreal hreal _ _ _23821) (@prod_snd hreal hreal _ _ _23822))) := Eq.refl treal_add
+noncomputable def treal_add : (prod hreal hreal) -> (prod hreal hreal) -> prod hreal hreal := fun _23821 : prod hreal hreal => fun _23822 : prod hreal hreal => @prod_mk hreal hreal (hreal_add (@prod_fst hreal hreal _23821) (@prod_fst hreal hreal _23822)) (hreal_add (@prod_snd hreal hreal _23821) (@prod_snd hreal hreal _23822))
+theorem treal_add_def : Eq treal_add (fun _23821 : prod hreal hreal => fun _23822 : prod hreal hreal => @prod_mk hreal hreal (hreal_add (@prod_fst hreal hreal _23821) (@prod_fst hreal hreal _23822)) (hreal_add (@prod_snd hreal hreal _23821) (@prod_snd hreal hreal _23822))) := Eq.refl treal_add
 
 theorem treal_add_of_num p q : treal_of_num (p + q) = treal_add (treal_of_num p) (treal_of_num q) := by
   unfold treal_of_num treal_add prod_mk prod_fst prod_snd
@@ -3099,17 +3155,17 @@ noncomputable instance : AddCommSemigroup hreal where
   add_assoc := hreal_add_assoc
   add_comm := hreal_add_sym
 
-noncomputable def treal_mul : (prod hreal hreal) -> (prod hreal hreal) -> prod hreal hreal := fun _23843 : prod hreal hreal => fun _23844 : prod hreal hreal => @prod_mk hreal hreal _ _ (hreal_add (hreal_mul (@prod_fst hreal hreal _ _ _23843) (@prod_fst hreal hreal _ _ _23844)) (hreal_mul (@prod_snd hreal hreal _ _ _23843) (@prod_snd hreal hreal _ _ _23844))) (hreal_add (hreal_mul (@prod_fst hreal hreal _ _ _23843) (@prod_snd hreal hreal _ _ _23844)) (hreal_mul (@prod_snd hreal hreal _ _ _23843) (@prod_fst hreal hreal _ _ _23844)))
-theorem treal_mul_def : Eq treal_mul (fun _23843 : prod hreal hreal => fun _23844 : prod hreal hreal => @prod_mk hreal hreal _ _ (hreal_add (hreal_mul (@prod_fst hreal hreal _ _ _23843) (@prod_fst hreal hreal _ _ _23844)) (hreal_mul (@prod_snd hreal hreal _ _ _23843) (@prod_snd hreal hreal _ _ _23844))) (hreal_add (hreal_mul (@prod_fst hreal hreal _ _ _23843) (@prod_snd hreal hreal _ _ _23844)) (hreal_mul (@prod_snd hreal hreal _ _ _23843) (@prod_fst hreal hreal _ _ _23844)))) := Eq.refl treal_mul
+noncomputable def treal_mul : (prod hreal hreal) -> (prod hreal hreal) -> prod hreal hreal := fun _23843 : prod hreal hreal => fun _23844 : prod hreal hreal => @prod_mk hreal hreal (hreal_add (hreal_mul (@prod_fst hreal hreal _23843) (@prod_fst hreal hreal _23844)) (hreal_mul (@prod_snd hreal hreal _23843) (@prod_snd hreal hreal _23844))) (hreal_add (hreal_mul (@prod_fst hreal hreal _23843) (@prod_snd hreal hreal _23844)) (hreal_mul (@prod_snd hreal hreal _23843) (@prod_fst hreal hreal _23844)))
+theorem treal_mul_def : Eq treal_mul (fun _23843 : prod hreal hreal => fun _23844 : prod hreal hreal => @prod_mk hreal hreal (hreal_add (hreal_mul (@prod_fst hreal hreal _23843) (@prod_fst hreal hreal _23844)) (hreal_mul (@prod_snd hreal hreal _23843) (@prod_snd hreal hreal _23844))) (hreal_add (hreal_mul (@prod_fst hreal hreal _23843) (@prod_snd hreal hreal _23844)) (hreal_mul (@prod_snd hreal hreal _23843) (@prod_fst hreal hreal _23844)))) := Eq.refl treal_mul
 
-noncomputable def treal_le : (prod hreal hreal) -> (prod hreal hreal) -> Prop := fun _23865 : prod hreal hreal => fun _23866 : prod hreal hreal => hreal_le (hreal_add (@prod_fst hreal hreal _ _ _23865) (@prod_snd hreal hreal _ _ _23866)) (hreal_add (@prod_fst hreal hreal _ _ _23866) (@prod_snd hreal hreal _ _ _23865))
-theorem treal_le_def : Eq treal_le (fun _23865 : prod hreal hreal => fun _23866 : prod hreal hreal => hreal_le (hreal_add (@prod_fst hreal hreal _ _ _23865) (@prod_snd hreal hreal _ _ _23866)) (hreal_add (@prod_fst hreal hreal _ _ _23866) (@prod_snd hreal hreal _ _ _23865))) := Eq.refl treal_le
+noncomputable def treal_le : (prod hreal hreal) -> (prod hreal hreal) -> Prop := fun _23865 : prod hreal hreal => fun _23866 : prod hreal hreal => hreal_le (hreal_add (@prod_fst hreal hreal _23865) (@prod_snd hreal hreal _23866)) (hreal_add (@prod_fst hreal hreal _23866) (@prod_snd hreal hreal _23865))
+theorem treal_le_def : Eq treal_le (fun _23865 : prod hreal hreal => fun _23866 : prod hreal hreal => hreal_le (hreal_add (@prod_fst hreal hreal _23865) (@prod_snd hreal hreal _23866)) (hreal_add (@prod_fst hreal hreal _23866) (@prod_snd hreal hreal _23865))) := Eq.refl treal_le
 
-noncomputable def treal_inv : (prod hreal hreal) -> prod hreal hreal := fun _23887 : prod hreal hreal => @COND (prod hreal hreal) _ (Eq (@prod_fst hreal hreal _ _ _23887) (@prod_snd hreal hreal _ _ _23887)) (@prod_mk hreal hreal _ _ (hreal_of_num (NUMERAL Nat.zero)) (hreal_of_num (NUMERAL Nat.zero))) (@COND (prod hreal hreal) _ (hreal_le (@prod_snd hreal hreal _ _ _23887) (@prod_fst hreal hreal _ _ _23887)) (@prod_mk hreal hreal _ _ (hreal_inv (@Classical.epsilon hreal _ (fun d : hreal => Eq (@prod_fst hreal hreal _ _ _23887) (hreal_add (@prod_snd hreal hreal _ _ _23887) d)))) (hreal_of_num (NUMERAL Nat.zero))) (@prod_mk hreal hreal _ _ (hreal_of_num (NUMERAL Nat.zero)) (hreal_inv (@Classical.epsilon hreal _ (fun d : hreal => Eq (@prod_snd hreal hreal _ _ _23887) (hreal_add (@prod_fst hreal hreal _ _ _23887) d))))))
-theorem treal_inv_def : Eq treal_inv (fun _23887 : prod hreal hreal => @COND (prod hreal hreal) _ (Eq (@prod_fst hreal hreal _ _ _23887) (@prod_snd hreal hreal _ _ _23887)) (@prod_mk hreal hreal _ _ (hreal_of_num (NUMERAL Nat.zero)) (hreal_of_num (NUMERAL Nat.zero))) (@COND (prod hreal hreal) _ (hreal_le (@prod_snd hreal hreal _ _ _23887) (@prod_fst hreal hreal _ _ _23887)) (@prod_mk hreal hreal _ _ (hreal_inv (@Classical.epsilon hreal _ (fun d : hreal => Eq (@prod_fst hreal hreal _ _ _23887) (hreal_add (@prod_snd hreal hreal _ _ _23887) d)))) (hreal_of_num (NUMERAL Nat.zero))) (@prod_mk hreal hreal _ _ (hreal_of_num (NUMERAL Nat.zero)) (hreal_inv (@Classical.epsilon hreal _ (fun d : hreal => Eq (@prod_snd hreal hreal _ _ _23887) (hreal_add (@prod_fst hreal hreal _ _ _23887) d))))))) := Eq.refl treal_inv
+noncomputable def treal_inv : (prod hreal hreal) -> prod hreal hreal := fun _23887 : prod hreal hreal => @COND (prod hreal hreal) (Eq (@prod_fst hreal hreal _23887) (@prod_snd hreal hreal _23887)) (@prod_mk hreal hreal (hreal_of_num (NUMERAL Nat.zero)) (hreal_of_num (NUMERAL Nat.zero))) (@COND (prod hreal hreal) (hreal_le (@prod_snd hreal hreal _23887) (@prod_fst hreal hreal _23887)) (@prod_mk hreal hreal (hreal_inv (@epp hreal (fun d : hreal => Eq (@prod_fst hreal hreal _23887) (hreal_add (@prod_snd hreal hreal _23887) d)))) (hreal_of_num (NUMERAL Nat.zero))) (@prod_mk hreal hreal (hreal_of_num (NUMERAL Nat.zero)) (hreal_inv (@epp hreal (fun d : hreal => Eq (@prod_snd hreal hreal _23887) (hreal_add (@prod_fst hreal hreal _23887) d))))))
+theorem treal_inv_def : Eq treal_inv (fun _23887 : prod hreal hreal => @COND (prod hreal hreal) (Eq (@prod_fst hreal hreal _23887) (@prod_snd hreal hreal _23887)) (@prod_mk hreal hreal (hreal_of_num (NUMERAL Nat.zero)) (hreal_of_num (NUMERAL Nat.zero))) (@COND (prod hreal hreal) (hreal_le (@prod_snd hreal hreal _23887) (@prod_fst hreal hreal _23887)) (@prod_mk hreal hreal (hreal_inv (@epp hreal (fun d : hreal => Eq (@prod_fst hreal hreal _23887) (hreal_add (@prod_snd hreal hreal _23887) d)))) (hreal_of_num (NUMERAL Nat.zero))) (@prod_mk hreal hreal (hreal_of_num (NUMERAL Nat.zero)) (hreal_inv (@epp hreal (fun d : hreal => Eq (@prod_snd hreal hreal _23887) (hreal_add (@prod_fst hreal hreal _23887) d))))))) := Eq.refl treal_inv
 
-noncomputable def treal_eq : (prod hreal hreal) -> (prod hreal hreal) -> Prop := fun _23896 : prod hreal hreal => fun _23897 : prod hreal hreal => Eq (hreal_add (@prod_fst hreal hreal _ _ _23896) (@prod_snd hreal hreal _ _ _23897)) (hreal_add (@prod_fst hreal hreal _ _ _23897) (@prod_snd hreal hreal _ _ _23896))
-theorem treal_eq_def : Eq treal_eq (fun _23896 : prod hreal hreal => fun _23897 : prod hreal hreal => Eq (hreal_add (@prod_fst hreal hreal _ _ _23896) (@prod_snd hreal hreal _ _ _23897)) (hreal_add (@prod_fst hreal hreal _ _ _23897) (@prod_snd hreal hreal _ _ _23896))) := Eq.refl treal_eq
+noncomputable def treal_eq : (prod hreal hreal) -> (prod hreal hreal) -> Prop := fun _23896 : prod hreal hreal => fun _23897 : prod hreal hreal => Eq (hreal_add (@prod_fst hreal hreal _23896) (@prod_snd hreal hreal _23897)) (hreal_add (@prod_fst hreal hreal _23897) (@prod_snd hreal hreal _23896))
+theorem treal_eq_def : Eq treal_eq (fun _23896 : prod hreal hreal => fun _23897 : prod hreal hreal => Eq (hreal_add (@prod_fst hreal hreal _23896) (@prod_snd hreal hreal _23897)) (hreal_add (@prod_fst hreal hreal _23897) (@prod_snd hreal hreal _23896))) := Eq.refl treal_eq
 
 @[refl]
 theorem treal_eq_rfl x : treal_eq x x := rfl
@@ -3124,14 +3180,14 @@ theorem treal_eq_trans x y z : treal_eq x y -> treal_eq y z -> treal_eq x z := b
   unfold treal_eq prod_fst prod_snd
   intros xy yz
   apply hreal_add_lcancel _ _ (hreal_add y.1 y.2)
-  change hreal_add x.1 z.2 + hreal_add y.1 y.2 = hreal_add z.1 x.2 + hreal_add y.1 y.2
-  change x.1 + z.2 + (y.1 + y.2) = z.1 + x.2 + (y.1 + y.2)
-  have xy' : x.1 + y.2 = y.1 + x.2 := xy
-  have yz' : y.1 + z.2 = z.1 + y.2 := yz
-  calc x.1 + z.2 + (y.1 + y.2)
-      = (x.1 + y.2) + (y.1 + z.2) := by simp [add_comm, add_left_comm]
-    _ = (y.1 + x.2) + (z.1 + y.2) := by rw [xy', yz']
-    _ = z.1 + x.2 + (y.1 + y.2) := by simp [add_comm, add_left_comm]
+  have key : ∀ x1 x2 y1 y2 z1 z2 : hreal, x1 + y2 = y1 + x2 → y1 + z2 = z1 + y2 →
+      x1 + z2 + (y1 + y2) = z1 + x2 + (y1 + y2) := by
+    intro x1 x2 y1 y2 z1 z2 xy' yz'
+    calc x1 + z2 + (y1 + y2)
+        = (x1 + y2) + (y1 + z2) := by simp [add_comm, add_left_comm]
+      _ = (y1 + x2) + (z1 + y2) := by rw [xy', yz']
+      _ = z1 + x2 + (y1 + y2) := by simp [add_comm, add_left_comm]
+  exact key _ _ _ _ _ _ xy yz
 
 instance : Setoid (prod hreal hreal) := ⟨treal_eq, ⟨treal_eq_rfl,@treal_eq_sym,@treal_eq_trans⟩⟩
 
@@ -3140,17 +3196,17 @@ instance : Setoid (prod hreal hreal) := ⟨treal_eq, ⟨treal_eq_rfl,@treal_eq_s
 Reals in HOL Light are defined as the Quotient type of `treal` over the relation `(x1,y1)≈(x2,y2) ↔ x1+y2 = y1+x2` where `+` is `hreal_add`
 -/
 
-def real := QUOTIENT (treal_eq)
-instance : Nonempty real := instNonemptyQUOTIENT (treal_eq)
+def real := @QUOTIENT (prod hreal hreal) treal_eq
+instance : Nonempty real := @instNonemptyQUOTIENT (prod hreal hreal) treal_eq
 
 namespace real
 
-noncomputable def mk_real : ((prod hreal hreal) → Prop) → real := mk_quotient treal_eq
-def dest_real : real → (prod hreal hreal) → Prop := dest_quotient treal_eq
+noncomputable def mk_real : ((prod hreal hreal) → Prop) → real := @mk_quotient (prod hreal hreal) treal_eq
+def dest_real : real → (prod hreal hreal) → Prop := @dest_quotient (prod hreal hreal) treal_eq
 
-theorem axiom_23 : ∀ (a : real), (mk_real (dest_real a)) = a := fun a => mk_dest_quotient treal_eq a
+theorem axiom_23 : ∀ (a : real), (mk_real (dest_real a)) = a := fun a => @mk_dest_quotient (prod hreal hreal) treal_eq a
 
-theorem axiom_24 : ∀ (r : (prod hreal hreal) -> Prop), Eq ((fun s : (prod hreal hreal) -> Prop => ∃ x : prod hreal hreal, Eq s (treal_eq x)) r) (Eq (dest_real (mk_real r)) r) := dest_mk_quotient treal_eq
+theorem axiom_24 : ∀ (r : (prod hreal hreal) -> Prop), Eq ((fun s : (prod hreal hreal) -> Prop => ∃ x : prod hreal hreal, Eq s (treal_eq x)) r) (Eq (dest_real (mk_real r)) r) := @dest_mk_quotient (prod hreal hreal) treal_eq
 
 theorem axiom_24_aux : ∀ (r : (prod hreal hreal) -> Prop), ((fun s : (prod hreal hreal) -> Prop => ∃ x : prod hreal hreal, Eq s (treal_eq x)) r) → (Eq (dest_real (mk_real r)) r) := fun r => (Iff.of_eq (axiom_24 r)).1
 
@@ -3174,8 +3230,8 @@ theorem real_add_def : real_add = (fun x1 : real => fun y1 : real => mk_real (fu
 noncomputable def real_mul : real -> real -> real := fun x1 : real => fun y1 : real => mk_real (fun u : prod hreal hreal => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, (treal_eq (treal_mul x1' y1') u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))
 theorem real_mul_def : real_mul = (fun x1 : real => fun y1 : real => mk_real (fun u : prod hreal hreal => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, (treal_eq (treal_mul x1' y1') u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))) := by apply Eq.refl real_mul
 @[reducible]
-noncomputable def real_le : real -> real -> Prop := fun x1 : real => fun y1 : real => @Classical.epsilon Prop _ (fun u : Prop => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, ((treal_le x1' y1') = u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))
-theorem real_le_def : real_le = (fun x1 : real => fun y1 : real => @Classical.epsilon Prop _ (fun u : Prop => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, ((treal_le x1' y1') = u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))) := by apply Eq.refl real_le
+noncomputable def real_le : real -> real -> Prop := fun x1 : real => fun y1 : real => @epp Prop (fun u : Prop => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, ((treal_le x1' y1') = u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))
+theorem real_le_def : real_le = (fun x1 : real => fun y1 : real => @epp Prop (fun u : Prop => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, ((treal_le x1' y1') = u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))) := by apply Eq.refl real_le
 @[reducible]
 noncomputable def real_inv : real -> real := fun x : real => mk_real (fun u : prod hreal hreal => ∃ x' : prod hreal hreal, (treal_eq (treal_inv x') u) ∧ (dest_real x x'))
 theorem real_inv_def : real_inv = (fun x : real => mk_real (fun u : prod hreal hreal => ∃ x' : prod hreal hreal, (treal_eq (treal_inv x') u) ∧ (dest_real x x'))) := by apply Eq.refl real_inv
@@ -3192,26 +3248,26 @@ theorem real_ge_def : real_ge = (fun _24136 : real => fun _24137 : real => real_
 noncomputable def real_gt : real -> real -> Prop := fun _24148 : real => fun _24149 : real => real_lt _24149 _24148
 theorem real_gt_def : real_gt = (fun _24148 : real => fun _24149 : real => real_lt _24149 _24148) := by apply Eq.refl real_gt
 @[reducible]
-noncomputable def real_abs : real -> real := fun _24160 : real => @COND real _ (real_le (real_of_num (NUMERAL Nat.zero)) _24160) _24160 (real_neg _24160)
-theorem real_abs_def : real_abs = (fun _24160 : real => @COND real _ (real_le (real_of_num (NUMERAL Nat.zero)) _24160) _24160 (real_neg _24160)) := by apply Eq.refl real_abs
+noncomputable def real_abs : real -> real := fun _24160 : real => @COND real (real_le (real_of_num (NUMERAL Nat.zero)) _24160) _24160 (real_neg _24160)
+theorem real_abs_def : real_abs = (fun _24160 : real => @COND real (real_le (real_of_num (NUMERAL Nat.zero)) _24160) _24160 (real_neg _24160)) := by apply Eq.refl real_abs
 @[reducible]
-noncomputable def real_pow : real -> Nat -> real := @Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real) _ (fun real_pow' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real => ∀ _24171 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ x : real, (real_pow' _24171 x (NUMERAL Nat.zero)) = (real_of_num (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : real, ∀ n : Nat, (real_pow' _24171 x (Nat.succ n)) = (real_mul x (real_pow' _24171 x n)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))))))))))
-theorem real_pow_def : real_pow = (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real) _ (fun real_pow' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real => ∀ _24171 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ x : real, (real_pow' _24171 x (NUMERAL Nat.zero)) = (real_of_num (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : real, ∀ n : Nat, (real_pow' _24171 x (Nat.succ n)) = (real_mul x (real_pow' _24171 x n)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))))))))))) := by apply Eq.refl real_pow
+noncomputable def real_pow : real -> Nat -> real := @epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real) (fun real_pow' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real => ∀ _24171 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ x : real, (real_pow' _24171 x (NUMERAL Nat.zero)) = (real_of_num (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : real, ∀ n : Nat, (real_pow' _24171 x (Nat.succ n)) = (real_mul x (real_pow' _24171 x n)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))))))))))
+theorem real_pow_def : real_pow = (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real) (fun real_pow' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> real -> Nat -> real => ∀ _24171 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ x : real, (real_pow' _24171 x (NUMERAL Nat.zero)) = (real_of_num (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : real, ∀ n : Nat, (real_pow' _24171 x (Nat.succ n)) = (real_mul x (real_pow' _24171 x n)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))))))))))) := by apply Eq.refl real_pow
 @[reducible]
 noncomputable def real_div : real -> real -> real := fun _24172 : real => fun _24173 : real => real_mul _24172 (real_inv _24173)
 theorem real_div_def : real_div = (fun _24172 : real => fun _24173 : real => real_mul _24172 (real_inv _24173)) := by apply Eq.refl real_div
 @[reducible]
-noncomputable def real_max : real -> real -> real := fun _24184 : real => fun _24185 : real => @COND real _ (real_le _24184 _24185) _24185 _24184
-theorem real_max_def : real_max = (fun _24184 : real => fun _24185 : real => @COND real _ (real_le _24184 _24185) _24185 _24184) := by apply Eq.refl real_max
+noncomputable def real_max : real -> real -> real := fun _24184 : real => fun _24185 : real => @COND real (real_le _24184 _24185) _24185 _24184
+theorem real_max_def : real_max = (fun _24184 : real => fun _24185 : real => @COND real (real_le _24184 _24185) _24185 _24184) := by apply Eq.refl real_max
 @[reducible]
-noncomputable def real_min : real -> real -> real := fun _24196 : real => fun _24197 : real => @COND real _ (real_le _24196 _24197) _24196 _24197
-theorem real_min_def : real_min = (fun _24196 : real => fun _24197 : real => @COND real _ (real_le _24196 _24197) _24196 _24197) := by apply Eq.refl real_min
+noncomputable def real_min : real -> real -> real := fun _24196 : real => fun _24197 : real => @COND real (real_le _24196 _24197) _24196 _24197
+theorem real_min_def : real_min = (fun _24196 : real => fun _24197 : real => @COND real (real_le _24196 _24197) _24196 _24197) := by apply Eq.refl real_min
 @[reducible]
-noncomputable def real_sgn : real -> real := fun _26684 : real => @COND real _ (real_lt (real_of_num (NUMERAL Nat.zero)) _26684) (real_of_num (NUMERAL (BIT1 Nat.zero))) (@COND real _ (real_lt _26684 (real_of_num (NUMERAL Nat.zero))) (real_neg (real_of_num (NUMERAL (BIT1 Nat.zero)))) (real_of_num (NUMERAL Nat.zero)))
-theorem real_sgn_def : real_sgn = (fun _26684 : real => @COND real _ (real_lt (real_of_num (NUMERAL Nat.zero)) _26684) (real_of_num (NUMERAL (BIT1 Nat.zero))) (@COND real _ (real_lt _26684 (real_of_num (NUMERAL Nat.zero))) (real_neg (real_of_num (NUMERAL (BIT1 Nat.zero)))) (real_of_num (NUMERAL Nat.zero)))) := by apply Eq.refl real_sgn
+noncomputable def real_sgn : real -> real := fun _26684 : real => @COND real (real_lt (real_of_num (NUMERAL Nat.zero)) _26684) (real_of_num (NUMERAL (BIT1 Nat.zero))) (@COND real (real_lt _26684 (real_of_num (NUMERAL Nat.zero))) (real_neg (real_of_num (NUMERAL (BIT1 Nat.zero)))) (real_of_num (NUMERAL Nat.zero)))
+theorem real_sgn_def : real_sgn = (fun _26684 : real => @COND real (real_lt (real_of_num (NUMERAL Nat.zero)) _26684) (real_of_num (NUMERAL (BIT1 Nat.zero))) (@COND real (real_lt _26684 (real_of_num (NUMERAL Nat.zero))) (real_neg (real_of_num (NUMERAL (BIT1 Nat.zero)))) (real_of_num (NUMERAL Nat.zero)))) := by apply Eq.refl real_sgn
 @[reducible]
-noncomputable def SQRT : real -> real := fun _27235 : real => @Classical.epsilon real _ (fun y : real => ((real_sgn y) = (real_sgn _27235)) ∧ ((real_pow y (NUMERAL (BIT0 (BIT1 Nat.zero)))) = (real_abs _27235)))
-theorem SQRT_def : SQRT = (fun _27235 : real => @Classical.epsilon real _ (fun y : real => ((real_sgn y) = (real_sgn _27235)) ∧ ((real_pow y (NUMERAL (BIT0 (BIT1 Nat.zero)))) = (real_abs _27235)))) := by apply Eq.refl SQRT
+noncomputable def SQRT : real -> real := fun _27235 : real => @epp real (fun y : real => ((real_sgn y) = (real_sgn _27235)) ∧ ((real_pow y (NUMERAL (BIT0 (BIT1 Nat.zero)))) = (real_abs _27235)))
+theorem SQRT_def : SQRT = (fun _27235 : real => @epp real (fun y : real => ((real_sgn y) = (real_sgn _27235)) ∧ ((real_pow y (NUMERAL (BIT0 (BIT1 Nat.zero)))) = (real_abs _27235)))) := by apply Eq.refl SQRT
 
 end HolLightLean.hol_up_real_terms
 
@@ -3349,7 +3405,7 @@ noncomputable def real_sup : (Set real) → real := by
         fun M =>
           (∀ x : real, P x → x ≤ M) ∧
           (∀ M' : real, (∀ x : real, P x → x ≤ M') → M ≤ M')
-      exact Classical.epsilon Q
+      exact @epp real Q
     · exact 0
   · exact 0
 
@@ -3361,7 +3417,7 @@ noncomputable def real_inf : (Set real) → real := by
         fun m =>
           (∀ x : real, P x → m ≤ x) ∧
           (∀ m' : real, (∀ x : real, P x → m'≤ x) → m'≤ m)
-      exact Classical.epsilon Q
+      exact @epp real Q
     · exact 0
   · exact 0
 
@@ -3377,9 +3433,9 @@ theorem real_IsLUB_pred_csSup : ∀ (s : Set real),
     by_cases hM : ∃ M, ∀ (x : real), S x → x ≤ M <;>
     simp only [hM] <;>
     try contradiction
-    · have h_aux := @Classical.epsilon_spec _ _ (thm_REAL_COMPLETE S ⟨he, hM⟩)
+    · have h_aux := @epp_spec real _ (thm_REAL_COMPLETE S ⟨he, hM⟩)
       exact h_aux.1 r hr
-    · have h_aux := @Classical.epsilon_spec _ _ (thm_REAL_COMPLETE S ⟨he, hM⟩)
+    · have h_aux := @epp_spec real _ (thm_REAL_COMPLETE S ⟨he, hM⟩)
       exact h_aux.2 r hr
 
 def real_IsGLB_pred (S : Set real) (m : real) : Prop :=
@@ -3464,9 +3520,9 @@ theorem real_inf_neg_sup : ∀ (S : Set real), - (real_inf S) = real_sup (-S) :=
         simp only [h1, ↓reduceIte, h_aux1, h_aux2]
         apply real_IsLUB_pred_unique
         · apply (@real_IsGLB_pred_neg_iff_isLUB_pred_neg S).1
-          refine Classical.epsilon_spec ?_
+          refine epp_spec ?_
           exact ⟨- real_sup (-S), real_isGLB_csInf_aux S (Set.nonempty_def.2 h) h1⟩
-        · refine Classical.epsilon_spec ?_
+        · refine epp_spec ?_
           exact ⟨real_sup (-S), real_IsLUB_pred_csSup (-S) (Set.nonempty_def.2 h_aux1) h_aux2⟩
       · have h_aux2 : ¬ ∃ M, ∀ (x : real), (-S) x → x ≤ M
         := by rintro ⟨m,h1'⟩ ;
@@ -3503,7 +3559,7 @@ theorem real_csSup_of_not_bddAbove : ∀ (s : Set real),
     simp only [hS, ↓reduceDIte, h, dite_eq_ite, right_eq_ite_iff,
         forall_exists_index] <;>
     intro x1 h0 x2 h0_1 <;>
-    apply align_epsilon <;> contradiction
+    apply align_epsilon real <;> contradiction
 
 theorem real_csInf_of_not_bddBelow : ∀ (s : Set real),
  ¬BddBelow s → real_inf s = real_inf ∅ := by
@@ -3515,7 +3571,7 @@ theorem real_csInf_of_not_bddBelow : ∀ (s : Set real),
     simp only [hS, ↓reduceDIte, h, dite_eq_ite, right_eq_ite_iff,
         forall_exists_index] <;>
     intro x1 h0 x2 h0_1 <;>
-    apply align_epsilon <;> contradiction
+    apply align_epsilon real <;> contradiction
 
 noncomputable instance instConditionallyCompleteLinearOrderReal :
     ConditionallyCompleteLinearOrder real where
@@ -3567,7 +3623,7 @@ theorem real_symm_apply_eq (x : real) (y : Real) : iso_real_Real x = y ↔ x = i
 
 noncomputable def real_le : Real -> Real -> Prop := @LE.le ℝ _
 
-theorem real_le_def : @LE.le ℝ _ = (fun x1 : Real => fun y1 : Real => @Classical.epsilon Prop _ (fun u : Prop => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, ((treal_le x1' y1') = u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))) := by
+theorem real_le_def : @LE.le ℝ _ = (fun x1 : Real => fun y1 : Real => @epp Prop (fun u : Prop => ∃ x1' : prod hreal hreal, ∃ y1' : prod hreal hreal, ((treal_le x1' y1') = u) ∧ ((dest_real x1 x1') ∧ (dest_real y1 y1')))) := by
   have h : (fun x y : Real => @LE.le real _ (iso_Real_real x) (iso_Real_real y)) = @LE.le ℝ _ := by
     funext x y
     simp only [iso_Real_real]
@@ -3700,7 +3756,7 @@ noncomputable def real_max : ℝ → ℝ → ℝ := @max ℝ _
 theorem real_max_def :
     max =
       (fun x y : Real =>
-        @COND Real _ (real_le x y) y x) := by
+        @COND Real (real_le x y) y x) := by
   funext x y
   unfold max
   rw [HOLLight_to_Real.alignment.real_le]
@@ -3712,7 +3768,7 @@ noncomputable def real_min : ℝ → ℝ → ℝ := @min ℝ _
 theorem real_min_def :
     min =
       (fun x y : Real =>
-        @COND Real _ (real_le x y) x y) := by
+        @COND Real (real_le x y) x y) := by
   funext x y
   unfold min
   rw [HOLLight_to_Real.alignment.real_le]
@@ -3740,7 +3796,7 @@ theorem real_of_num_def : @Nat.cast ℝ _ = fun m : Nat => mk_real (fun u : prod
 
 def real_abs : Real → Real := abs
 
-theorem real_abs_def : abs = (fun _24160 : Real => @COND Real _ (real_le (real_of_num (NUMERAL Nat.zero)) _24160) _24160 (real_neg _24160)) := by
+theorem real_abs_def : abs = (fun _24160 : Real => @COND Real (real_le (real_of_num (NUMERAL Nat.zero)) _24160) _24160 (real_neg _24160)) := by
   funext x
   unfold abs
   rw [HOLLight_to_Real.alignment.real_le, HOLLight_to_Real.alignment.real_of_num, HOLLight_to_Real.alignment.real_neg]
@@ -3750,7 +3806,7 @@ theorem real_abs_def : abs = (fun _24160 : Real => @COND Real _ (real_le (real_o
 
 noncomputable def real_pow : Real → Nat → Real := @Pow.pow Real Nat _
 
-theorem real_pow_def : @Pow.pow Real Nat _ = (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Real -> Nat -> Real) _ (fun real_pow' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Real -> Nat -> Real => ∀ _24171 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ x : Real, (real_pow' _24171 x (NUMERAL Nat.zero)) = (HOLLight_to_Real.alignment.real_of_num (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : Real, ∀ n : Nat, (real_pow' _24171 x (Nat.succ n)) = (real_mul x (real_pow' _24171 x n)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))))))))))) := by
+theorem real_pow_def : @Pow.pow Real Nat _ = (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Real -> Nat -> Real) (fun real_pow' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> Real -> Nat -> Real => ∀ _24171 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ x : Real, (real_pow' _24171 x (NUMERAL Nat.zero)) = (HOLLight_to_Real.alignment.real_of_num (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : Real, ∀ n : Nat, (real_pow' _24171 x (Nat.succ n)) = (real_mul x (real_pow' _24171 x n)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))))))))))) := by
   epsilon_elim
   · intros r
     constructor
@@ -3771,7 +3827,7 @@ theorem real_pow_def : @Pow.pow Real Nat _ = (@Classical.epsilon ((prod Nat (pro
 
 noncomputable def real_sgn : Real -> Real := Real.sign
 
-theorem real_sgn_def : Real.sign = (fun _26684 : Real => @COND Real _ (real_lt (real_of_num (NUMERAL Nat.zero)) _26684) (real_of_num (NUMERAL (BIT1 Nat.zero))) (@COND Real _ (real_lt _26684 (real_of_num (NUMERAL Nat.zero))) (real_neg (real_of_num (NUMERAL (BIT1 Nat.zero)))) (real_of_num (NUMERAL Nat.zero)))) := by
+theorem real_sgn_def : Real.sign = (fun _26684 : Real => @COND Real (real_lt (real_of_num (NUMERAL Nat.zero)) _26684) (real_of_num (NUMERAL (BIT1 Nat.zero))) (@COND Real (real_lt _26684 (real_of_num (NUMERAL Nat.zero))) (real_neg (real_of_num (NUMERAL (BIT1 Nat.zero)))) (real_of_num (NUMERAL Nat.zero)))) := by
   funext x
   simp only [COND, HOLLight_to_Real.alignment.real_lt, HOLLight_to_Real.alignment.real_of_num, NUMERAL, Nat.zero_eq, CharP.cast_eq_zero,
     BIT1, BIT0, add_zero, Nat.succ_eq_add_one, zero_add, Nat.cast_one, HOLLight_to_Real.alignment.real_neg]
@@ -3859,7 +3915,7 @@ noncomputable def real_SQRT : Real -> Real := fun x =>
 theorem real_SQRT_eq : real_SQRT = SQRT_HOL := by
   have hsymm : ∀ y : Real, iso_real_Real (iso_Real_real y) = y :=
     fun y => iso_real_Real.apply_symm_apply y
-  have hSQ : ∀ w : real, HolLightLean.hol_up_real_terms.SQRT w = Classical.epsilon (fun y : real =>
+  have hSQ : ∀ w : real, HolLightLean.hol_up_real_terms.SQRT w = @epp real (fun y : real =>
       HolLightLean.hol_up_real_terms.real_sgn y = HolLightLean.hol_up_real_terms.real_sgn w ∧
       HolLightLean.hol_up_real_terms.real_pow y (NUMERAL (BIT0 (BIT1 Nat.zero))) = HolLightLean.hol_up_real_terms.real_abs w) :=
     fun w => congrFun HolLightLean.hol_up_real_terms.SQRT_def w
@@ -3874,7 +3930,7 @@ theorem real_SQRT_eq : real_SQRT = SQRT_HOL := by
     · refine iso_inj ?_
       rw [iso_pow, iso_abs, hsymm, hxz]
       exact (sqrt_hol_spec x).2
-  have hspec := Classical.epsilon_spec hsat
+  have hspec := @epp_spec real _ hsat
   rw [← hSQ (iso_Real_real x)] at hspec
   have hs1 : Real.sign (real_SQRT x) = Real.sign x := by
     have h := congrArg iso_real_Real hspec.1
@@ -3885,10 +3941,10 @@ theorem real_SQRT_eq : real_SQRT = SQRT_HOL := by
   exact eq_of_sign_eq_of_sq_eq (hs1.trans (sqrt_hol_spec x).1.symm)
     (hs2.trans (sqrt_hol_spec x).2.symm)
 
-theorem SQRT_def : SQRT_HOL = (fun _27235 : Real => @Classical.epsilon Real _ (fun y : Real => ((real_sgn y) = (real_sgn _27235)) ∧ ((real_pow y (NUMERAL (BIT0 (BIT1 Nat.zero)))) = (real_abs _27235)))) := by
+theorem SQRT_def : SQRT_HOL = (fun _27235 : Real => @epp Real (fun y : Real => ((real_sgn y) = (real_sgn _27235)) ∧ ((real_pow y (NUMERAL (BIT0 (BIT1 Nat.zero)))) = (real_abs _27235)))) := by
   simp only [HOLLight_to_Real.alignment.real_sgn, HOLLight_to_Real.alignment.real_pow, HOLLight_to_Real.alignment.real_abs, NUMERAL, BIT0, BIT1]
   funext s
-  change SQRT_HOL s = Classical.epsilon (fun y : ℝ => Real.sign y = Real.sign s ∧ y ^ 2 = |s|)
+  change SQRT_HOL s = epp (fun y : ℝ => Real.sign y = Real.sign s ∧ y ^ 2 = |s|)
   apply align_epsilon
   · exact sqrt_hol_spec s
   · rintro x _ ⟨hx1, hx2⟩
@@ -4120,7 +4176,7 @@ theorem int_pow_def :
 @[simp]
 noncomputable def div : ℤ -> ℤ -> ℤ := Int.ediv
 
-theorem div_def : div = (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ) _ (fun q : (prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ => ∀ _29412 : prod Nat (prod Nat Nat), ∃ r : ℤ -> ℤ -> ℤ, ∀ m : ℤ, ∀ n : ℤ, @COND Prop _ (n = (int_of_num (NUMERAL Nat.zero))) (((q _29412 m n) = (int_of_num (NUMERAL Nat.zero))) ∧ ((r m n) = m)) ((int_le (int_of_num (NUMERAL Nat.zero)) (r m n)) ∧ ((int_lt (r m n) (int_abs n)) ∧ (m = (int_add (int_mul (q _29412 m n) n) (r m n)))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero))))))))))) := by
+theorem div_def : div = (@epp ((prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ) (fun q : (prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ => ∀ _29412 : prod Nat (prod Nat Nat), ∃ r : ℤ -> ℤ -> ℤ, ∀ m : ℤ, ∀ n : ℤ, @COND Prop (n = (int_of_num (NUMERAL Nat.zero))) (((q _29412 m n) = (int_of_num (NUMERAL Nat.zero))) ∧ ((r m n) = m)) ((int_le (int_of_num (NUMERAL Nat.zero)) (r m n)) ∧ ((int_lt (r m n) (int_abs n)) ∧ (m = (int_add (int_mul (q _29412 m n) n) (r m n)))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero))))))))))) := by
   epsilon_elim
   · intro ascii
     constructor ; pick_goal 2
@@ -4140,6 +4196,7 @@ theorem div_def : div = (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> ℤ ->
     obtain ⟨rmod, hdiv⟩ := hdiv ascii
     specialize hany a b
     specialize hdiv a b
+    rw [COND_Prop] at hany hdiv
     simp_all only [prod_def, COND, int_of_num, NUMERAL, Nat.zero_eq, Int.ofNat_eq_natCast,
       CharP.cast_eq_zero, div, int_le, int_lt, int_abs, int_add, int_mul, Int.mul_def, Int.add_def,
       forall_const, Prod.forall]
@@ -4155,7 +4212,7 @@ theorem div_def : div = (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> ℤ ->
 @[simp]
 noncomputable def rem : ℤ -> ℤ -> ℤ := Int.emod
 
-theorem rem_def : rem = (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ) _ (fun r : (prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ => ∀ _29413 : prod Nat (prod Nat Nat), ∀ m : ℤ, ∀ n : ℤ, @COND Prop _ (n = (int_of_num (NUMERAL Nat.zero))) (((div m n) = (int_of_num (NUMERAL Nat.zero))) ∧ ((r _29413 m n) = m)) ((int_le (int_of_num (NUMERAL Nat.zero)) (r _29413 m n)) ∧ ((int_lt (r _29413 m n) (int_abs n)) ∧ (m = (int_add (int_mul (div m n) n) (r _29413 m n)))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))) := by
+theorem rem_def : rem = (@epp ((prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ) (fun r : (prod Nat (prod Nat Nat)) -> ℤ -> ℤ -> ℤ => ∀ _29413 : prod Nat (prod Nat Nat), ∀ m : ℤ, ∀ n : ℤ, @COND Prop (n = (int_of_num (NUMERAL Nat.zero))) (((div m n) = (int_of_num (NUMERAL Nat.zero))) ∧ ((r _29413 m n) = m)) ((int_le (int_of_num (NUMERAL Nat.zero)) (r _29413 m n)) ∧ ((int_lt (r _29413 m n) (int_abs n)) ∧ (m = (int_add (int_mul (div m n) n) (r _29413 m n)))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))) := by
   epsilon_elim
   · intro ascii x y
     simp only [COND, NUMERAL, Nat.zero_eq]
@@ -4170,12 +4227,13 @@ theorem rem_def : rem = (@Classical.epsilon ((prod Nat (prod Nat Nat)) -> ℤ ->
     funext ascii a b
     specialize hrem ascii a b
     specialize hrany ascii a b
-    simp_all[COND, int_of_num, NUMERAL, Nat.zero_eq, Int.ofNat_eq_natCast,
+    rw [COND_Prop] at hrem hrany
+    simp_all[int_of_num, NUMERAL, Nat.zero_eq, Int.ofNat_eq_natCast,
       CharP.cast_eq_zero, div, int_le, int_lt, int_abs, int_add, int_mul, Int.mul_def, Int.add_def]
     grind
 
-noncomputable def eq2 {A : Type _} [Nonempty A] : A -> A -> (A -> A -> Prop) -> Prop := fun _29688 : A => fun _29689 : A => fun _29690 : A -> A -> Prop => _29690 _29688 _29689
-theorem eq2_def {A : Type _} [Nonempty A] : (@eq2 A _) = (fun _29688 : A => fun _29689 : A => fun _29690 : A -> A -> Prop => _29690 _29688 _29689) := by apply Eq.refl (@eq2 A _)
+noncomputable def eq2 {A : NonemptyType} : A -> A -> (A -> A -> Prop) -> Prop := fun _29688 : A => fun _29689 : A => fun _29690 : A -> A -> Prop => _29690 _29688 _29689
+theorem eq2_def {A : NonemptyType} : (@eq2 A) = (fun _29688 : A => fun _29689 : A => fun _29690 : A -> A -> Prop => _29690 _29688 _29689) := by apply Eq.refl (@eq2 A)
 
 @[simp]
 noncomputable def real_mod : Real -> Real -> Real -> Prop := fun _29709 : Real => fun _29710 : Real => fun _29711 : Real => ∃ q : Real, (integer q) ∧ ((real_sub _29710 _29711) = (real_mul q _29709))
@@ -4195,7 +4253,7 @@ theorem int_mod_def : int_mod = (fun _29750 : ℤ => fun _29751 : ℤ => fun _29
 @[simp]
 noncomputable def int_coprime : (prod ℤ ℤ) -> Prop := fun p => IsCoprime p.1 p.2
 
-theorem int_coprime_def : int_coprime = (fun _29777 : prod ℤ ℤ => ∃ x : ℤ, ∃ y : ℤ, (int_add (int_mul (@prod_fst ℤ ℤ _ _ _29777) x) (int_mul (@prod_snd ℤ ℤ _ _ _29777) y)) = (int_of_num (NUMERAL (BIT1 Nat.zero)))) := by
+theorem int_coprime_def : int_coprime = (fun _29777 : prod ℤ ℤ => ∃ x : ℤ, ∃ y : ℤ, (int_add (int_mul (@prod_fst ℤ ℤ _29777) x) (int_mul (@prod_snd ℤ ℤ _29777) y)) = (int_of_num (NUMERAL (BIT1 Nat.zero)))) := by
   funext x
   simp only [int_coprime, IsCoprime, int_add, int_mul, prod_fst, Int.mul_def, prod_snd, Int.add_def,
     int_of_num, NUMERAL, BIT1, BIT0, Nat.zero_eq, add_zero, Nat.succ_eq_add_one, zero_add,
@@ -4205,7 +4263,7 @@ theorem int_coprime_def : int_coprime = (fun _29777 : prod ℤ ℤ => ∃ x : �
 @[simp]
 noncomputable def int_gcd : (prod ℤ ℤ) -> ℤ := fun (x,y) => ↑(Int.gcd x y)
 
-theorem int_gcd_def : int_gcd = (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (prod ℤ ℤ) -> ℤ) _ (fun d : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (prod ℤ ℤ) -> ℤ => ∀ _31046 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∀ a : ℤ, ∀ b : ℤ, (int_le (int_of_num (NUMERAL Nat.zero)) (d _31046 (@prod_mk ℤ ℤ _ _ a b))) ∧ ((int_divides (d _31046 (@prod_mk ℤ ℤ _ _ a b)) a) ∧ ((int_divides (d _31046 (@prod_mk ℤ ℤ _ _ a b)) b) ∧ (∃ x : ℤ, ∃ y : ℤ, (d _31046 (@prod_mk ℤ ℤ _ _ a b)) = (int_add (int_mul a x) (int_mul b y)))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))))))) := by
+theorem int_gcd_def : int_gcd = (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (prod ℤ ℤ) -> ℤ) (fun d : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (prod ℤ ℤ) -> ℤ => ∀ _31046 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∀ a : ℤ, ∀ b : ℤ, (int_le (int_of_num (NUMERAL Nat.zero)) (d _31046 (@prod_mk ℤ ℤ a b))) ∧ ((int_divides (d _31046 (@prod_mk ℤ ℤ a b)) a) ∧ ((int_divides (d _31046 (@prod_mk ℤ ℤ a b)) b) ∧ (∃ x : ℤ, ∃ y : ℤ, (d _31046 (@prod_mk ℤ ℤ a b)) = (int_add (int_mul a x) (int_mul b y)))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))))))) := by
   epsilon_elim
   · intro ascii a b
     simp only [int_le, int_of_num, NUMERAL, Nat.zero_eq, Int.ofNat_eq_natCast, CharP.cast_eq_zero,
@@ -4231,7 +4289,7 @@ theorem int_gcd_def : int_gcd = (@Classical.epsilon ((prod Nat (prod Nat (prod N
 
 @[simp]
 noncomputable def int_lcm : (prod ℤ ℤ) -> ℤ := fun (x,y) => ↑(Int.lcm x y)
-theorem int_lcm_def : int_lcm = (fun _31047 : prod ℤ ℤ => @COND ℤ _ ((int_mul (@prod_fst ℤ ℤ _ _ _31047) (@prod_snd ℤ ℤ _ _ _31047)) = (int_of_num (NUMERAL Nat.zero))) (int_of_num (NUMERAL Nat.zero)) (div (int_abs (int_mul (@prod_fst ℤ ℤ _ _ _31047) (@prod_snd ℤ ℤ _ _ _31047))) (int_gcd (@prod_mk ℤ ℤ _ _ (@prod_fst ℤ ℤ _ _ _31047) (@prod_snd ℤ ℤ _ _ _31047))))) := by
+theorem int_lcm_def : int_lcm = (fun _31047 : prod ℤ ℤ => @COND ℤ ((int_mul (@prod_fst ℤ ℤ _31047) (@prod_snd ℤ ℤ _31047)) = (int_of_num (NUMERAL Nat.zero))) (int_of_num (NUMERAL Nat.zero)) (div (int_abs (int_mul (@prod_fst ℤ ℤ _31047) (@prod_snd ℤ ℤ _31047))) (int_gcd (@prod_mk ℤ ℤ (@prod_fst ℤ ℤ _31047) (@prod_snd ℤ ℤ _31047))))) := by
   funext (x,y)
   simp only [int_lcm, COND, int_mul, prod_fst, prod_snd, Int.mul_def, int_of_num, NUMERAL,
     Nat.zero_eq, Int.ofNat_eq_natCast, CharP.cast_eq_zero, mul_eq_zero, div, int_abs, abs_mul,
@@ -4247,8 +4305,8 @@ theorem int_lcm_def : int_lcm = (fun _31047 : prod ℤ ℤ => @COND ℤ _ ((int_
 
 /-! ## Non-aligned maps -/
 
-noncomputable def num_of_int : ℤ -> Nat := (fun _31320 : ℤ => @Classical.epsilon Nat _ (fun n : Nat => (int_of_num n) = _31320))
-theorem num_of_int_def : num_of_int = (fun _31320 : ℤ => @Classical.epsilon Nat _ (fun n : Nat => (int_of_num n) = _31320)) := rfl
+noncomputable def num_of_int : ℤ -> Nat := (fun _31320 : ℤ => @epp Nat (fun n : Nat => (int_of_num n) = _31320))
+theorem num_of_int_def : num_of_int = (fun _31320 : ℤ => @epp Nat (fun n : Nat => (int_of_num n) = _31320)) := rfl
 
 noncomputable def num_divides : Nat -> Nat -> Prop := fun _31352 : Nat => fun _31353 : Nat => int_divides (int_of_num _31352) (int_of_num _31353)
 theorem num_divides_def : num_divides = (fun _31352 : Nat => fun _31353 : Nat => int_divides (int_of_num _31352) (int_of_num _31353)) := by apply Eq.refl num_divides
@@ -4256,136 +4314,143 @@ theorem num_divides_def : num_divides = (fun _31352 : Nat => fun _31353 : Nat =>
 noncomputable def num_mod : Nat -> Nat -> Nat -> Prop := fun _31364 : Nat => fun _31365 : Nat => fun _31366 : Nat => int_mod (int_of_num _31364) (int_of_num _31365) (int_of_num _31366)
 theorem num_mod_def : num_mod = (fun _31364 : Nat => fun _31365 : Nat => fun _31366 : Nat => int_mod (int_of_num _31364) (int_of_num _31365) (int_of_num _31366)) := by apply Eq.refl num_mod
 
-noncomputable def num_coprime : (prod Nat Nat) -> Prop := fun _31385 : prod Nat Nat => int_coprime (@prod_mk ℤ ℤ _ _ (int_of_num (@prod_fst Nat Nat _ _ _31385)) (int_of_num (@prod_snd Nat Nat _ _ _31385)))
-theorem num_coprime_def : num_coprime = (fun _31385 : prod Nat Nat => int_coprime (@prod_mk ℤ ℤ _ _ (int_of_num (@prod_fst Nat Nat _ _ _31385)) (int_of_num (@prod_snd Nat Nat _ _ _31385)))) := by apply Eq.refl num_coprime
+noncomputable def num_coprime : (prod Nat Nat) -> Prop := fun _31385 : prod Nat Nat => int_coprime (@prod_mk ℤ ℤ (int_of_num (@prod_fst Nat Nat _31385)) (int_of_num (@prod_snd Nat Nat _31385)))
+theorem num_coprime_def : num_coprime = (fun _31385 : prod Nat Nat => int_coprime (@prod_mk ℤ ℤ (int_of_num (@prod_fst Nat Nat _31385)) (int_of_num (@prod_snd Nat Nat _31385)))) := by apply Eq.refl num_coprime
 
-noncomputable def num_gcd : (prod Nat Nat) -> Nat := fun _31394 : prod Nat Nat => num_of_int (int_gcd (@prod_mk ℤ ℤ _ _ (int_of_num (@prod_fst Nat Nat _ _ _31394)) (int_of_num (@prod_snd Nat Nat _ _ _31394))))
-theorem num_gcd_def : num_gcd = (fun _31394 : prod Nat Nat => num_of_int (int_gcd (@prod_mk ℤ ℤ _ _ (int_of_num (@prod_fst Nat Nat _ _ _31394)) (int_of_num (@prod_snd Nat Nat _ _ _31394))))) := by apply Eq.refl num_gcd
+noncomputable def num_gcd : (prod Nat Nat) -> Nat := fun _31394 : prod Nat Nat => num_of_int (int_gcd (@prod_mk ℤ ℤ (int_of_num (@prod_fst Nat Nat _31394)) (int_of_num (@prod_snd Nat Nat _31394))))
+theorem num_gcd_def : num_gcd = (fun _31394 : prod Nat Nat => num_of_int (int_gcd (@prod_mk ℤ ℤ (int_of_num (@prod_fst Nat Nat _31394)) (int_of_num (@prod_snd Nat Nat _31394))))) := by apply Eq.refl num_gcd
 
-noncomputable def num_lcm : (prod Nat Nat) -> Nat := fun _31403 : prod Nat Nat => num_of_int (int_lcm (@prod_mk ℤ ℤ _ _ (int_of_num (@prod_fst Nat Nat _ _ _31403)) (int_of_num (@prod_snd Nat Nat _ _ _31403))))
-theorem num_lcm_def : num_lcm = (fun _31403 : prod Nat Nat => num_of_int (int_lcm (@prod_mk ℤ ℤ _ _ (int_of_num (@prod_fst Nat Nat _ _ _31403)) (int_of_num (@prod_snd Nat Nat _ _ _31403))))) := by apply Eq.refl num_lcm
+noncomputable def num_lcm : (prod Nat Nat) -> Nat := fun _31403 : prod Nat Nat => num_of_int (int_lcm (@prod_mk ℤ ℤ (int_of_num (@prod_fst Nat Nat _31403)) (int_of_num (@prod_snd Nat Nat _31403))))
+theorem num_lcm_def : num_lcm = (fun _31403 : prod Nat Nat => num_of_int (int_lcm (@prod_mk ℤ ℤ (int_of_num (@prod_fst Nat Nat _31403)) (int_of_num (@prod_snd Nat Nat _31403))))) := by apply Eq.refl num_lcm
 
 noncomputable def prime : Nat -> Prop := fun _32188 : Nat => (¬ (_32188 = (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : Nat, (num_divides x _32188) -> (x = (NUMERAL (BIT1 Nat.zero))) ∨ (x = _32188))
 theorem prime_def : prime = (fun _32188 : Nat => (¬ (_32188 = (NUMERAL (BIT1 Nat.zero)))) ∧ (∀ x : Nat, (num_divides x _32188) -> (x = (NUMERAL (BIT1 Nat.zero))) ∨ (x = _32188))) := by apply Eq.refl prime
 
-noncomputable def real_zpow : Real -> ℤ -> Real := fun _32346 : Real => fun _32347 : ℤ => @COND Real _ (int_le (int_of_num (NUMERAL Nat.zero)) _32347) (real_pow _32346 (num_of_int _32347)) (real_inv (real_pow _32346 (num_of_int (int_neg _32347))))
-theorem real_zpow_def : real_zpow = (fun _32346 : Real => fun _32347 : ℤ => @COND Real _ (int_le (int_of_num (NUMERAL Nat.zero)) _32347) (real_pow _32346 (num_of_int _32347)) (real_inv (real_pow _32346 (num_of_int (int_neg _32347))))) := by apply Eq.refl real_zpow
+noncomputable def real_zpow : Real -> ℤ -> Real := fun _32346 : Real => fun _32347 : ℤ => @COND Real (int_le (int_of_num (NUMERAL Nat.zero)) _32347) (real_pow _32346 (num_of_int _32347)) (real_inv (real_pow _32346 (num_of_int (int_neg _32347))))
+theorem real_zpow_def : real_zpow = (fun _32346 : Real => fun _32347 : ℤ => @COND Real (int_le (int_of_num (NUMERAL Nat.zero)) _32347) (real_pow _32346 (num_of_int _32347)) (real_inv (real_pow _32346 (num_of_int (int_neg _32347))))) := by apply Eq.refl real_zpow
 
 /-!
 # Set Theory alignment
 -/
 
 @[simp]
-noncomputable def IN {A : Type _} [Nonempty A] : A -> Set A -> Prop := fun (a : A) (S : Set A) => a ∈ S
-theorem IN_def {A : Type _} [Nonempty A] : (@IN A _) = (fun _32403 : A => fun _32404 : A -> Prop => _32404 _32403) := by apply Eq.refl (@IN A _)
+noncomputable def IN {A : NonemptyType} : A -> Set A -> Prop := fun (a : A) (S : Set A) => a ∈ S
+theorem IN_def {A : NonemptyType} : (@IN A) = (fun _32403 : A => fun _32404 : A -> Prop => _32404 _32403) := by apply Eq.refl (@IN A)
 
 @[simp]
-noncomputable def GSPEC {A : Type _} [Nonempty A] : (A -> Prop) -> Set A := setOf
-theorem GSPEC_def {A : Type _} [Nonempty A] : (@GSPEC A _) = (fun _32415 : A -> Prop => _32415) := by apply Eq.refl (@GSPEC A _)
+noncomputable def GSPEC {A : NonemptyType} : (A -> Prop) -> Set A := setOf
+theorem GSPEC_def {A : NonemptyType} : (@GSPEC A) = (fun _32415 : A -> Prop => _32415) := by apply Eq.refl (@GSPEC A)
 
 @[simp]
-noncomputable def SETSPEC {A : Type _} [Nonempty A] : A -> Prop -> A -> Prop := fun x P => {x' | P ∧ x = x'}
-theorem SETSPEC_def {A : Type _} [Nonempty A] : (@SETSPEC A _) = (fun _32420 : A => fun _32421 : Prop => fun _32422 : A => _32421 ∧ (_32420 = _32422)) := by apply Eq.refl (@SETSPEC A _)
+noncomputable def SETSPEC {A : NonemptyType} : A -> Prop -> A -> Prop := fun x P => {x' | P ∧ x = x'}
+theorem SETSPEC_def {A : NonemptyType} : (@SETSPEC A) = (fun _32420 : A => fun _32421 : Prop => fun _32422 : A => _32421 ∧ (_32420 = _32422)) := by apply Eq.refl (@SETSPEC A)
 
 @[simp]
-noncomputable def EMPTY {A : Type _} [Nonempty A] : Set A := Set.instEmptyCollection.emptyCollection
-theorem EMPTY_def {A : Type _} [Nonempty A] : (@EMPTY A _) = (fun x : A => False) := by apply Eq.refl (@EMPTY A _)
+noncomputable def EMPTY {A : NonemptyType} : Set A := Set.instEmptyCollection.emptyCollection
+theorem EMPTY_def {A : NonemptyType} : (@EMPTY A) = (fun x : A => False) := by apply Eq.refl (@EMPTY A)
 
 @[simp]
-noncomputable def INSERT {A : Type _} [Nonempty A] : A -> Set A -> Set A := fun a S x => IN x (Set.insert a S)
-theorem INSERT_def {A : Type _} [Nonempty A] : (@INSERT A _) = (fun _32459 : A => fun _32460 : A -> Prop => fun y : A => (@IN A _ y _32460) ∨ (y = _32459)) := by
+noncomputable def INSERT {A : NonemptyType} : A -> Set A -> Set A := fun a S x => IN x (Set.insert a S)
+theorem INSERT_def {A : NonemptyType} : (@INSERT A) = (fun _32459 : A => fun _32460 : A -> Prop => fun y : A => (@IN A y _32460) ∨ (y = _32459)) := by
   unfold INSERT IN Set.insert
   funext a S x
   simp [or_comm]
 
 @[simp]
-theorem EMPTY_eq {A : Type _} [Nonempty A] : (@EMPTY A _) = (∅ : Set A) := rfl
+theorem EMPTY_eq {A : NonemptyType} : (@EMPTY A) = (∅ : Set A) := rfl
 
 @[simp]
-theorem INSERT_eq {A : Type _} [Nonempty A] (a : A) (S : Set A) :
-  (@INSERT A _ a S) = insert a S := rfl
+theorem INSERT_eq {A : NonemptyType} (a : A) (S : Set A) :
+  (@INSERT A a S) = insert a S := rfl
 
 @[simp]
-noncomputable def UNIV {A : Type _} [Nonempty A] : Set A := Set.univ
-theorem UNIV_def {A : Type _} [Nonempty A] : (@UNIV A _) = (fun x : A => True) := by apply Eq.refl (@UNIV A _)
+noncomputable def UNIV {A : NonemptyType} : Set A := Set.univ
+theorem UNIV_def {A : NonemptyType} : (@UNIV A) = (fun x : A => True) := by apply Eq.refl (@UNIV A)
 
 @[simp]
-noncomputable def UNION {A : Type _} [Nonempty A] : Set A -> Set A -> Set A := fun (U V : Set A) => (U ∪ V: Set A)
-theorem UNION_def {A : Type _} [Nonempty A] : (@UNION A _) = (fun _32471 : A -> Prop => fun _32472 : A -> Prop => @GSPEC A _ (fun GEN_PVAR_0 : A => ∃ x : A, @SETSPEC A _ GEN_PVAR_0 ((@IN A _ x _32471) ∨ (@IN A _ x _32472)) x)) := by
+noncomputable def UNION {A : NonemptyType} : Set A -> Set A -> Set A := fun (U V : Set A) => (U ∪ V: Set A)
+theorem UNION_def {A : NonemptyType} : (@UNION A) = (fun _32471 : A -> Prop => fun _32472 : A -> Prop => @GSPEC A (fun GEN_PVAR_0 : A => ∃ x : A, @SETSPEC A GEN_PVAR_0 ((@IN A x _32471) ∨ (@IN A x _32472)) x)) := by
   unfold UNION
   set_align
 
 @[simp]
-noncomputable def UNIONS {A : Type _} [Nonempty A] : Set (Set A) -> Set A := fun F : Set (Set A) => ⋃₀ F
+noncomputable def UNIONS {A : NonemptyType} : Set (Set A) -> Set A := fun F : Set (Set A) => ⋃₀ F
 
 @[simp]
-theorem UNIONS_def {A : Type _} [Nonempty A] : (@UNIONS A _) = (fun _32483 : (A -> Prop) -> Prop => @GSPEC A _ (fun GEN_PVAR_1 : A => ∃ x : A, @SETSPEC A _ GEN_PVAR_1 (∃ u : A -> Prop, (@IN (A -> Prop) _ u _32483) ∧ (@IN A _ x u)) x)) := by
+theorem UNIONS_def {A : NonemptyType} : (@UNIONS A) = (fun _32483 : (A -> Prop) -> Prop => @GSPEC A (fun GEN_PVAR_1 : A => ∃ x : A, @SETSPEC A GEN_PVAR_1 (∃ u : A -> Prop, (@IN (A -> Prop) u _32483) ∧ (@IN A x u)) x)) := by
   unfold UNIONS
   gspec_align
 
 @[simp]
-noncomputable def INTER {A : Type _} [Nonempty A] : Set A -> Set A -> Set A := fun (U V : Set A) => (U ∩ V : Set A)
+noncomputable def INTER {A : NonemptyType} : Set A -> Set A -> Set A := fun (U V : Set A) => (U ∩ V : Set A)
 
-theorem INTER_def {A : Type _} [Nonempty A] : (@INTER A _) = (fun _32488 : A -> Prop => fun _32489 : A -> Prop => @GSPEC A _ (fun GEN_PVAR_2 : A => ∃ x : A, @SETSPEC A _ GEN_PVAR_2 ((@IN A _ x _32488) ∧ (@IN A _ x _32489)) x)) := by
+theorem INTER_def {A : NonemptyType} : (@INTER A) = (fun _32488 : A -> Prop => fun _32489 : A -> Prop => @GSPEC A (fun GEN_PVAR_2 : A => ∃ x : A, @SETSPEC A GEN_PVAR_2 ((@IN A x _32488) ∧ (@IN A x _32489)) x)) := by
   unfold INTER ; set_align
 
 @[simp]
-noncomputable def INTERS {A : Type _} [Nonempty A] : Set (Set A) -> Set A := fun F : Set (Set A) => ⋂₀ F
+noncomputable def INTERS {A : NonemptyType} : Set (Set A) -> Set A := fun F : Set (Set A) => ⋂₀ F
 
-theorem INTERS_def {A : Type _} [Nonempty A] : (@INTERS A _) = (fun _32500 : (A -> Prop) -> Prop => @GSPEC A _ (fun GEN_PVAR_3 : A => ∃ x : A, @SETSPEC A _ GEN_PVAR_3 (∀ u : A -> Prop, (@IN (A -> Prop) _ u _32500) -> @IN A _ x u) x)) := by
+theorem INTERS_def {A : NonemptyType} : (@INTERS A) = (fun _32500 : (A -> Prop) -> Prop => @GSPEC A (fun GEN_PVAR_3 : A => ∃ x : A, @SETSPEC A GEN_PVAR_3 (∀ u : A -> Prop, (@IN (A -> Prop) u _32500) -> @IN A x u) x)) := by
   unfold INTERS
   gspec_align
 
 @[simp]
-noncomputable def DIFF {A : Type _} [Nonempty A] : Set A -> Set A -> Set A := fun (U V : Set A) => U \ V
+noncomputable def DIFF {A : NonemptyType} : Set A -> Set A -> Set A := fun (U V : Set A) => U \ V
 
-theorem DIFF_def {A : Type _} [Nonempty A] : (@DIFF A _) = (fun _32505 : A -> Prop => fun _32506 : A -> Prop => @GSPEC A _ (fun GEN_PVAR_4 : A => ∃ x : A, @SETSPEC A _ GEN_PVAR_4 ((@IN A _ x _32505) ∧ (¬ (@IN A _ x _32506))) x)) := by
+theorem DIFF_def {A : NonemptyType} : (@DIFF A) = (fun _32505 : A -> Prop => fun _32506 : A -> Prop => @GSPEC A (fun GEN_PVAR_4 : A => ∃ x : A, @SETSPEC A GEN_PVAR_4 ((@IN A x _32505) ∧ (¬ (@IN A x _32506))) x)) := by
   unfold DIFF
   set_align
 
 @[simp]
-noncomputable def DELETE {A : Type _} [Nonempty A] : Set A -> A -> Set A := fun (S : Set A) (a : A) => S \ ({a} : Set A)
-theorem DELETE_def {A : Type _} [Nonempty A] : (@DELETE A _) = (fun _32517 : A -> Prop => fun _32518 : A => @GSPEC A _ (fun GEN_PVAR_6 : A => ∃ y : A, @SETSPEC A _ GEN_PVAR_6 ((@IN A _ y _32517) ∧ (¬ (y = _32518))) y)) := by
+noncomputable def DELETE {A : NonemptyType} : Set A -> A -> Set A := fun (S : Set A) (a : A) => S \ ({a} : Set A)
+theorem DELETE_def {A : NonemptyType} : (@DELETE A) = (fun _32517 : A -> Prop => fun _32518 : A => @GSPEC A (fun GEN_PVAR_6 : A => ∃ y : A, @SETSPEC A GEN_PVAR_6 ((@IN A y _32517) ∧ (¬ (y = _32518))) y)) := by
   unfold DELETE ; set_align
 
 @[simp]
-noncomputable def SUBSET {A : Type _} [Nonempty A] : Set A -> Set A -> Prop := fun (U V : Set A) => U ⊆ V
-theorem SUBSET_def {A : Type _} [Nonempty A] : (@SUBSET A _) = (fun _32529 : A -> Prop => fun _32530 : A -> Prop => ∀ x : A, (@IN A _ x _32529) -> @IN A _ x _32530) := by apply Eq.refl (@SUBSET A _)
+noncomputable def SUBSET {A : NonemptyType} : Set A -> Set A -> Prop := fun (U V : Set A) => U ⊆ V
+theorem SUBSET_def {A : NonemptyType} : (@SUBSET A) = (fun _32529 : A -> Prop => fun _32530 : A -> Prop => ∀ x : A, (@IN A x _32529) -> @IN A x _32530) := by apply Eq.refl (@SUBSET A)
 
 @[simp]
-noncomputable def PSUBSET {A : Type _} [Nonempty A] : Set A -> Set A -> Prop := fun (U V : Set A) => U ⊂ V
-theorem PSUBSET_def {A : Type _} [Nonempty A] : (@PSUBSET A _) = (fun _32541 : A -> Prop => fun _32542 : A -> Prop => (@SUBSET A _ _32541 _32542) ∧ (¬ (_32541 = _32542))) := by
+noncomputable def PSUBSET {A : NonemptyType} : Set A -> Set A -> Prop := fun (U V : Set A) => U ⊂ V
+theorem PSUBSET_def {A : NonemptyType} : (@PSUBSET A) = (fun _32541 : A -> Prop => fun _32542 : A -> Prop => (@SUBSET A _32541 _32542) ∧ (¬ (_32541 = _32542))) := by
   unfold PSUBSET SUBSET
   funext U V
-  grind[Set.ssubset_iff_subset_ne]
+  exact propext Set.ssubset_iff_subset_ne
 
 @[simp]
-noncomputable def DISJOINT {A : Type _} [Nonempty A] : Set A -> Set A -> Prop := fun (U V : Set A) => Disjoint U V
+noncomputable def DISJOINT {A : NonemptyType} : Set A -> Set A -> Prop := fun (U V : Set A) => Disjoint U V
 
-theorem DISJOINT_def {A : Type _} [Nonempty A] : (@DISJOINT A _) = (fun _32553 : A -> Prop => fun _32554 : A -> Prop => (@INTER A _ _32553 _32554) = (@EMPTY A _)) := by
-  set_align <;> expose_names
-  · exact Disjoint.inter_eq h
-  · exact Set.disjoint_iff_inter_eq_empty.mpr h
-
-@[simp]
-noncomputable def SING {A : Type _} [Nonempty A] : Set A -> Prop := fun S => ∃ a : A, S = ({a} : Set A)
-theorem SING_def {A : Type _} [Nonempty A] : (@SING A _) = (fun _32565 : A -> Prop => ∃ x : A, _32565 = (@INSERT A _ x (@EMPTY A _))) := by
-  set_align
+theorem DISJOINT_def {A : NonemptyType} : (@DISJOINT A) = (fun _32553 : A -> Prop => fun _32554 : A -> Prop => (@INTER A _32553 _32554) = (@EMPTY A)) := by
+  funext U V
+  exact propext Set.disjoint_iff_inter_eq_empty
 
 @[simp]
-noncomputable def FINITE {A : Type _} [Nonempty A] : Set A -> Prop := Set.Finite
-theorem FINITE_def {A : Type _} [Nonempty A] : (@FINITE A _) = (fun a : A -> Prop => ∀ FINITE' : (A -> Prop) -> Prop, (∀ a' : A -> Prop, ((a' = (@EMPTY A _)) ∨ (∃ x : A, ∃ s : A -> Prop, (a' = (@INSERT A _ x s)) ∧ (FINITE' s))) -> FINITE' a') -> FINITE' a) := by
-  unfold FINITE
-  ind_align using Set.Finite.induction_on
+noncomputable def SING {A : NonemptyType} : Set A -> Prop := fun S => ∃ a : A, S = ({a} : Set A)
+theorem SING_def {A : NonemptyType} : (@SING A) = (fun _32565 : A -> Prop => ∃ x : A, _32565 = (@INSERT A x (@EMPTY A))) := by
+  funext S
+  have key : ∀ a : A, @INSERT A a (@EMPTY A) = ({a} : Set A) := fun a => insert_empty_eq a
+  exact propext ⟨fun ⟨a, h⟩ => ⟨a, h.trans (key a).symm⟩, fun ⟨a, h⟩ => ⟨a, h.trans (key a)⟩⟩
 
 @[simp]
-noncomputable def INFINITE {A : Type _} [Nonempty A] : Set A -> Prop := fun _32574 : A -> Prop => ¬ (@FINITE A _ _32574)
-theorem INFINITE_def {A : Type _} [Nonempty A] : (@INFINITE A _) = (fun _32574 : A -> Prop => ¬ (@FINITE A _ _32574)) := by apply Eq.refl (@INFINITE A _)
+noncomputable def FINITE {A : NonemptyType} : Set A -> Prop := Set.Finite
+theorem FINITE_def {A : NonemptyType} : (@FINITE A) = (fun a : A -> Prop => ∀ FINITE' : (A -> Prop) -> Prop, (∀ a' : A -> Prop, ((a' = (@EMPTY A)) ∨ (∃ x : A, ∃ s : A -> Prop, (a' = (@INSERT A x s)) ∧ (FINITE' s))) -> FINITE' a') -> FINITE' a) := by
+  funext S
+  refine propext ⟨fun h P hP => ?_, fun h => h _ ?_⟩
+  · induction S, h using Set.Finite.induction_on with
+    | empty => exact hP _ (Or.inl rfl)
+    | insert _ _ ih => exact hP _ (Or.inr ⟨_, _, rfl, ih⟩)
+  · rintro _ (rfl | ⟨x, s, rfl, hs⟩)
+    · exact Set.finite_empty
+    · exact Set.Finite.insert x hs
 
 @[simp]
-noncomputable def IMAGE {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B) -> Set A -> Set B := fun f (S : Set A) => f '' S
+noncomputable def INFINITE {A : NonemptyType} : Set A -> Prop := fun _32574 : A -> Prop => ¬ (@FINITE A _32574)
+theorem INFINITE_def {A : NonemptyType} : (@INFINITE A) = (fun _32574 : A -> Prop => ¬ (@FINITE A _32574)) := by apply Eq.refl (@INFINITE A)
 
-theorem IMAGE_def {A B : Type _} [Nonempty A] [Nonempty B] : (@IMAGE A B _ _) = (fun _32579 : A -> B => fun _32580 : A -> Prop => @GSPEC B _ (fun GEN_PVAR_7 : B => ∃ y : B, @SETSPEC B _ GEN_PVAR_7 (∃ x : A, (@IN A _ x _32580) ∧ (y = (_32579 x))) y)) := by
+@[simp]
+noncomputable def IMAGE {A B : NonemptyType} : (A -> B) -> Set A -> Set B := fun f (S : Set A) => f '' S
+
+theorem IMAGE_def {A B : NonemptyType} : (@IMAGE A B) = (fun _32579 : A -> B => fun _32580 : A -> Prop => @GSPEC B (fun GEN_PVAR_7 : B => ∃ y : B, @SETSPEC B GEN_PVAR_7 (∃ x : A, (@IN A x _32580) ∧ (y = (_32579 x))) y)) := by
   unfold IMAGE GSPEC SETSPEC IN setOf
   funext f S b
   apply Eq.propIntro <;> intro h
@@ -4396,71 +4461,71 @@ theorem IMAGE_def {A B : Type _} [Nonempty A] [Nonempty B] : (@IMAGE A B _ _) = 
     exact ⟨x,by grind⟩
 
 @[simp]
-def hasImage {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => f '' S ⊆ U
+def hasImage {A B : NonemptyType} : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => f '' S ⊆ U
 
 @[simp]
-noncomputable def INJ {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => hasImage f S U ∧ Set.InjOn f S
+noncomputable def INJ {A B : NonemptyType} : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => hasImage f S U ∧ Set.InjOn f S
 
-theorem INJ_def {A B : Type _} [Nonempty A] [Nonempty B] : (@INJ A B _ _) = (fun _32591 : A -> B => fun _32592 : A -> Prop => fun _32593 : B -> Prop => (∀ x : A, (@IN A _ x _32592) -> @IN B _ (_32591 x) _32593) ∧ (∀ x : A, ∀ y : A, ((@IN A _ x _32592) ∧ ((@IN A _ y _32592) ∧ ((_32591 x) = (_32591 y)))) -> x = y)) := by
+theorem INJ_def {A B : NonemptyType} : (@INJ A B) = (fun _32591 : A -> B => fun _32592 : A -> Prop => fun _32593 : B -> Prop => (∀ x : A, (@IN A x _32592) -> @IN B (_32591 x) _32593) ∧ (∀ x : A, ∀ y : A, ((@IN A x _32592) ∧ ((@IN A y _32592) ∧ ((_32591 x) = (_32591 y)))) -> x = y)) := by
   unfold INJ IN hasImage Set.InjOn
   grind
 
 @[simp]
-noncomputable def SURJ {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => hasImage f S U ∧ Set.SurjOn f S U
+noncomputable def SURJ {A B : NonemptyType} : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => hasImage f S U ∧ Set.SurjOn f S U
 
-theorem SURJ_def {A B : Type _} [Nonempty A] [Nonempty B] : (@SURJ A B _ _) = (fun _32612 : A -> B => fun _32613 : A -> Prop => fun _32614 : B -> Prop => (∀ x : A, (@IN A _ x _32613) -> @IN B _ (_32612 x) _32614) ∧ (∀ x : B, (@IN B _ x _32614) -> ∃ y : A, (@IN A _ y _32613) ∧ ((_32612 y) = x))) := by
+theorem SURJ_def {A B : NonemptyType} : (@SURJ A B) = (fun _32612 : A -> B => fun _32613 : A -> Prop => fun _32614 : B -> Prop => (∀ x : A, (@IN A x _32613) -> @IN B (_32612 x) _32614) ∧ (∀ x : B, (@IN B x _32614) -> ∃ y : A, (@IN A y _32613) ∧ ((_32612 y) = x))) := by
   unfold SURJ hasImage Set.SurjOn IN
   grind
 
 @[simp]
-noncomputable def BIJ {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => hasImage f S U ∧ Set.BijOn f S U
+noncomputable def BIJ {A B : NonemptyType} : (A -> B) -> Set A -> Set B -> Prop := fun f (S : Set A) (U : Set B) => hasImage f S U ∧ Set.BijOn f S U
 
-theorem BIJ_def {A B : Type _} [Nonempty A] [Nonempty B] : (@BIJ A B _ _) = (fun _32633 : A -> B => fun _32634 : A -> Prop => fun _32635 : B -> Prop => (@INJ A B _ _ _32633 _32634 _32635) ∧ (@SURJ A B _ _ _32633 _32634 _32635)) := by
+theorem BIJ_def {A B : NonemptyType} : (@BIJ A B) = (fun _32633 : A -> B => fun _32634 : A -> Prop => fun _32635 : B -> Prop => (@INJ A B _32633 _32634 _32635) ∧ (@SURJ A B _32633 _32634 _32635)) := by
   delta BIJ hasImage Set.BijOn Set.MapsTo SURJ INJ Set.InjOn Set.SurjOn
   grind
 
 @[simp]
-noncomputable def CHOICE {A : Type _} [Nonempty A] : Set A -> A := fun (S : Set A) => Classical.epsilon S
+noncomputable def CHOICE {A : NonemptyType} : Set A -> A := fun (S : Set A) => epp S
 
-theorem CHOICE_def {A : Type _} [Nonempty A] : (@CHOICE A _) = (fun _32654 : A -> Prop => @Classical.epsilon A _ (fun x : A => @IN A _ x _32654)) := rfl
-
-@[simp]
-noncomputable def REST {A : Type _} [Nonempty A] : Set A -> Set A := fun _32659 : A -> Prop => @DELETE A _ _32659 (@CHOICE A _ _32659)
-theorem REST_def {A : Type _} [Nonempty A] : (@REST A _) = (fun _32659 : A -> Prop => @DELETE A _ _32659 (@CHOICE A _ _32659)) := by apply Eq.refl (@REST A _)
+theorem CHOICE_def {A : NonemptyType} : (@CHOICE A) = (fun _32654 : A -> Prop => @epp A (fun x : A => @IN A x _32654)) := rfl
 
 @[simp]
-noncomputable def CROSS {A B : Type _} [Nonempty A] [Nonempty B] : Set A -> Set B -> Set (prod A B) := fun (S : Set A) (U : Set B) => Set.prod S U
+noncomputable def REST {A : NonemptyType} : Set A -> Set A := fun _32659 : A -> Prop => @DELETE A _32659 (@CHOICE A _32659)
+theorem REST_def {A : NonemptyType} : (@REST A) = (fun _32659 : A -> Prop => @DELETE A _32659 (@CHOICE A _32659)) := by apply Eq.refl (@REST A)
 
-theorem CROSS_def {A B : Type _} [Nonempty A] [Nonempty B] : (@CROSS A B _ _) = (fun _47408 : A -> Prop => fun _47409 : B -> Prop => @GSPEC (prod A B) _ (fun GEN_PVAR_132 : prod A B => ∃ x : A, ∃ y : B, @SETSPEC (prod A B) _ GEN_PVAR_132 ((@IN A _ x _47408) ∧ (@IN B _ y _47409)) (@prod_mk A B _ _ x y))) := by
+@[simp]
+noncomputable def CROSS {A B : NonemptyType} : Set A -> Set B -> Set (prod A B) := fun (S : Set A) (U : Set B) => Set.prod S U
+
+theorem CROSS_def {A B : NonemptyType} : (@CROSS A B) = (fun _47408 : A -> Prop => fun _47409 : B -> Prop => @GSPEC (prod A B) (fun GEN_PVAR_132 : prod A B => ∃ x : A, ∃ y : B, @SETSPEC (prod A B) GEN_PVAR_132 ((@IN A x _47408) ∧ (@IN B y _47409)) (@prod_mk A B x y))) := by
   unfold CROSS
   set_align
 
 -- an arbitrary element `a : A`
 @[simp]
-noncomputable def ARB {A : Type _} [Nonempty A] : A := @Classical.epsilon A _ (fun x : A => False)
-theorem ARB_def {A : Type _} [Nonempty A] : (@ARB A _) = (@Classical.epsilon A _ (fun x : A => False)) := by apply Eq.refl (@ARB A _)
+noncomputable def ARB {A : NonemptyType} : A := @epp A (fun x : A => False)
+theorem ARB_def {A : NonemptyType} : (@ARB A) = (@epp A (fun x : A => False)) := by apply Eq.refl (@ARB A)
 
 /--
 Let `S : Set A`, `EXTENSIONAL S` returns a set of functions `f : A → B` such that for every term `a : A` not in `S`, `f a : B` is an arbitrary term.
 -/
 @[simp]
-noncomputable def EXTENSIONAL {A B : Type _} [Nonempty A] [Nonempty B] : Set A -> Set (A -> B) := fun (S : Set A) => {f | ∀ a : A, ¬ S a → f a = ARB}
-theorem EXTENSIONAL_def {A B : Type _} [Nonempty A] [Nonempty B] : (@EXTENSIONAL A B _ _) = (fun _48182 : A -> Prop => @GSPEC (A -> B) _ (fun GEN_PVAR_141 : A -> B => ∃ f : A -> B, @SETSPEC (A -> B) _ GEN_PVAR_141 (∀ x : A, (¬ (@IN A _ x _48182)) -> (f x) = (@ARB B _)) f)) := by
+noncomputable def EXTENSIONAL {A B : NonemptyType} : Set A -> Set (A -> B) := fun (S : Set A) => {f | ∀ a : A, ¬ S a → f a = ARB}
+theorem EXTENSIONAL_def {A B : NonemptyType} : (@EXTENSIONAL A B) = (fun _48182 : A -> Prop => @GSPEC (A -> B) (fun GEN_PVAR_141 : A -> B => ∃ f : A -> B, @SETSPEC (A -> B) GEN_PVAR_141 (∀ x : A, (¬ (@IN A x _48182)) -> (f x) = (@ARB B)) f)) := by
   unfold EXTENSIONAL ARB
   set_align
 
 open Classical in @[simp]
-noncomputable def RESTRICTION {A B : Type _} [Nonempty A] [Nonempty B] : Set A -> (A -> B) -> A -> B := fun (S : Set A) f a => if h : a ∈ S then S.restrict f ⟨a,h⟩ else (@ARB B _)
+noncomputable def RESTRICTION {A B : NonemptyType} : Set A -> (A -> B) -> A -> B := fun (S : Set A) f a => if h : a ∈ S then S.restrict f ⟨a,h⟩ else (@ARB B)
 
-theorem RESTRICTION_def {A B : Type _} [Nonempty A] [Nonempty B] : (@RESTRICTION A B _ _) = (fun _48234 : A -> Prop => fun _48235 : A -> B => fun _48236 : A => @COND B _ (@IN A _ _48236 _48234) (_48235 _48236) (@ARB B _)) := by
+theorem RESTRICTION_def {A B : NonemptyType} : (@RESTRICTION A B) = (fun _48234 : A -> Prop => fun _48235 : A -> B => fun _48236 : A => @COND B (@IN A _48236 _48234) (_48235 _48236) (@ARB B)) := by
   rfl
 
 /--
 Let `S : Set K` and `F : Set (K → A)`, `cartesian_product S F` is the set of functions from `K → A` such that for every `k ∈ S`, it gives the set `F k`.
 -/
 @[simp]
-noncomputable def cartesian_product {A K : Type _} [Nonempty A] [Nonempty K] : Set K -> (K -> Set A) -> Set (K -> A) := fun S F => ↑(Set.pi {k | S k} (fun k => F k) ∩ EXTENSIONAL S)
-theorem cartesian_product_def {A K : Type _} [Nonempty A] [Nonempty K] : (@cartesian_product A K _ _) = (fun _48429 : K -> Prop => fun _48430 : K -> A -> Prop => @GSPEC (K -> A) _ (fun GEN_PVAR_142 : K -> A => ∃ f : K -> A, @SETSPEC (K -> A) _ GEN_PVAR_142 ((@EXTENSIONAL K A _ _ _48429 f) ∧ (∀ i : K, (@IN K _ i _48429) -> @IN A _ (f i) (_48430 i))) f)) := by
+noncomputable def cartesian_product {A K : NonemptyType} : Set K -> (K -> Set A) -> Set (K -> A) := fun S F => ↑(Set.pi {k | S k} (fun k => F k) ∩ EXTENSIONAL S)
+theorem cartesian_product_def {A K : NonemptyType} : (@cartesian_product A K) = (fun _48429 : K -> Prop => fun _48430 : K -> A -> Prop => @GSPEC (K -> A) (fun GEN_PVAR_142 : K -> A => ∃ f : K -> A, @SETSPEC (K -> A) GEN_PVAR_142 ((@EXTENSIONAL K A _48429 f) ∧ (∀ i : K, (@IN K i _48429) -> @IN A (f i) (_48430 i))) f)) := by
   unfold cartesian_product Set.pi
   simp only [Set.mem_setOf_eq, SETSPEC, EXTENSIONAL, ARB, IN, GSPEC]
   funext S F f
@@ -4484,17 +4549,17 @@ theorem cartesian_product_def {A K : Type _} [Nonempty A] [Nonempty K] : (@carte
       apply h1
       simp_all only [not_false_eq_true]
 
-noncomputable def product_map {A B K : Type _} [Nonempty A] [Nonempty B] [Nonempty K] : Set K -> (K -> A -> B) -> (K -> A) -> K -> B := fun _49478 : K -> Prop => fun _49479 : K -> A -> B => fun x : K -> A => @RESTRICTION K B _ _ _49478 (fun i : K => _49479 i (x i))
-theorem product_map_def {A B K : Type _} [Nonempty A] [Nonempty B] [Nonempty K] : (@product_map A B K _ _ _) = (fun _49478 : K -> Prop => fun _49479 : K -> A -> B => fun x : K -> A => @RESTRICTION K B _ _ _49478 (fun i : K => _49479 i (x i))) := by apply Eq.refl (@product_map A B K _ _ _)
+noncomputable def product_map {A B K : NonemptyType} : Set K -> (K -> A -> B) -> (K -> A) -> K -> B := fun _49478 : K -> Prop => fun _49479 : K -> A -> B => fun x : K -> A => @RESTRICTION K B _49478 (fun i : K => _49479 i (x i))
+theorem product_map_def {A B K : NonemptyType} : (@product_map A B K) = (fun _49478 : K -> Prop => fun _49479 : K -> A -> B => fun x : K -> A => @RESTRICTION K B _49478 (fun i : K => _49479 i (x i))) := by apply Eq.refl (@product_map A B K)
 
 @[simp]
-noncomputable def disjoint_union {A K : Type _} [Nonempty A] [Nonempty K] : Set K -> (K -> Set A) -> Set (prod K A) := fun (S : Set K) F => {(i,x) | S i ∧  F i x}
-theorem disjoint_union_def {A K : Type _} [Nonempty A] [Nonempty K] : (@disjoint_union A K _ _) = (fun _49614 : K -> Prop => fun _49615 : K -> A -> Prop => @GSPEC (prod K A) _ (fun GEN_PVAR_145 : prod K A => ∃ i : K, ∃ x : A, @SETSPEC (prod K A) _ GEN_PVAR_145 ((@IN K _ i _49614) ∧ (@IN A _ x (_49615 i))) (@prod_mk K A _ _ i x))) := by
+noncomputable def disjoint_union {A K : NonemptyType} : Set K -> (K -> Set A) -> Set (prod K A) := fun (S : Set K) F => {(i,x) | S i ∧  F i x}
+theorem disjoint_union_def {A K : NonemptyType} : (@disjoint_union A K) = (fun _49614 : K -> Prop => fun _49615 : K -> A -> Prop => @GSPEC (prod K A) (fun GEN_PVAR_145 : prod K A => ∃ i : K, ∃ x : A, @SETSPEC (prod K A) GEN_PVAR_145 ((@IN K i _49614) ∧ (@IN A x (_49615 i))) (@prod_mk K A i x))) := by
   set_align
 
-noncomputable def set_of_list {A : Type _} [Nonempty A] : (List A) -> Set A := fun L => {x | x ∈ L}
+noncomputable def set_of_list {A : NonemptyType} : (List A) -> Set A := fun L => {x | x ∈ L}
 
-theorem set_of_list_def {A : Type _} [Nonempty A] : (@set_of_list A _) = (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (List A) -> A -> Prop) _ (fun set_of_list' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (List A) -> A -> Prop => ∀ _56511 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))), ((set_of_list' _56511 (@NIL A _)) = (@EMPTY A _)) ∧ (∀ h : A, ∀ t : List A, (set_of_list' _56511 (@CONS A _ h t)) = (@INSERT A _ h (set_of_list' _56511 t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero))))))))))))))))))) := by
+theorem set_of_list_def {A : NonemptyType} : (@set_of_list A) = (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (List A) -> A -> Prop) (fun set_of_list' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))))) -> (List A) -> A -> Prop => ∀ _56511 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))), ((set_of_list' _56511 (@NIL A)) = (@EMPTY A)) ∧ (∀ h : A, ∀ t : List A, (set_of_list' _56511 (@CONS A h t)) = (@INSERT A h (set_of_list' _56511 t)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero))))))))))))))))))) := by
   epsilon_elim
   · intro ascii
     refine ⟨?_, fun h t => ?_⟩
@@ -4511,19 +4576,19 @@ theorem set_of_list_def {A : Type _} [Nonempty A] : (@set_of_list A _) = (@Class
     | cons head tail ih =>
       exact (H.2 head tail).trans ((congrArg (INSERT head) ih).trans (hf.2 head tail).symm)
 
-noncomputable def pairwise {A : Type _} [Nonempty A] : (A -> A -> Prop) -> Set A -> Prop := fun _56702 : A -> A -> Prop => fun _56703 : A -> Prop => ∀ x : A, ∀ y : A, ((@IN A _ x _56703) ∧ ((@IN A _ y _56703) ∧ (¬ (x = y)))) -> _56702 x y
-theorem pairwise_def {A : Type _} [Nonempty A] : (@pairwise A _) = (fun _56702 : A -> A -> Prop => fun _56703 : A -> Prop => ∀ x : A, ∀ y : A, ((@IN A _ x _56703) ∧ ((@IN A _ y _56703) ∧ (¬ (x = y)))) -> _56702 x y) := by apply Eq.refl (@pairwise A _)
+noncomputable def pairwise {A : NonemptyType} : (A -> A -> Prop) -> Set A -> Prop := fun _56702 : A -> A -> Prop => fun _56703 : A -> Prop => ∀ x : A, ∀ y : A, ((@IN A x _56703) ∧ ((@IN A y _56703) ∧ (¬ (x = y)))) -> _56702 x y
+theorem pairwise_def {A : NonemptyType} : (@pairwise A) = (fun _56702 : A -> A -> Prop => fun _56703 : A -> Prop => ∀ x : A, ∀ y : A, ((@IN A x _56703) ∧ ((@IN A y _56703) ∧ (¬ (x = y)))) -> _56702 x y) := by apply Eq.refl (@pairwise A)
 
-noncomputable def UNION_OF {A : Type _} [Nonempty A] : (Set (Set A) -> Prop) -> Set (Set A) -> Set (Set A) := fun (P : Set (Set (Set A))) (Q : Set (Set A)) => { s | ∃ u ∈ P, u ⊆ Q ∧ ⋃₀ u = s }
-theorem UNION_OF_def {A : Type _} [Nonempty A] : (@UNION_OF A _) = (fun _57415 : ((A -> Prop) -> Prop) -> Prop => fun _57416 : (A -> Prop) -> Prop => fun s : A -> Prop => ∃ u : (A -> Prop) -> Prop, (_57415 u) ∧ ((∀ c : A -> Prop, (@IN (A -> Prop) _ c u) -> _57416 c) ∧ ((@UNIONS A _ u) = s))) := by
+noncomputable def UNION_OF {A : NonemptyType} : (Set (Set A) -> Prop) -> Set (Set A) -> Set (Set A) := fun (P : Set (Set (Set A))) (Q : Set (Set A)) => { s | ∃ u ∈ P, u ⊆ Q ∧ ⋃₀ u = s }
+theorem UNION_OF_def {A : NonemptyType} : (@UNION_OF A) = (fun _57415 : ((A -> Prop) -> Prop) -> Prop => fun _57416 : (A -> Prop) -> Prop => fun s : A -> Prop => ∃ u : (A -> Prop) -> Prop, (_57415 u) ∧ ((∀ c : A -> Prop, (@IN (A -> Prop) c u) -> _57416 c) ∧ ((@UNIONS A u) = s))) := by
   rfl
 
-noncomputable def INTERSECTION_OF {A : Type _} [Nonempty A] : (Set (Set A) -> Prop) -> Set (Set A) -> Set (Set A) := fun (P : Set (Set (Set A))) (Q : Set (Set A)) => { s | ∃ u ∈ P, u ⊆ Q ∧ ⋂₀ u = s }
-theorem INTERSECTION_OF_def {A : Type _} [Nonempty A] : (@INTERSECTION_OF A _) = (fun _57427 : ((A -> Prop) -> Prop) -> Prop => fun _57428 : (A -> Prop) -> Prop => fun s : A -> Prop => ∃ u : (A -> Prop) -> Prop, (_57427 u) ∧ ((∀ c : A -> Prop, (@IN (A -> Prop) _ c u) -> _57428 c) ∧ ((@INTERS A _ u) = s))) := by
+noncomputable def INTERSECTION_OF {A : NonemptyType} : (Set (Set A) -> Prop) -> Set (Set A) -> Set (Set A) := fun (P : Set (Set (Set A))) (Q : Set (Set A)) => { s | ∃ u ∈ P, u ⊆ Q ∧ ⋂₀ u = s }
+theorem INTERSECTION_OF_def {A : NonemptyType} : (@INTERSECTION_OF A) = (fun _57427 : ((A -> Prop) -> Prop) -> Prop => fun _57428 : (A -> Prop) -> Prop => fun s : A -> Prop => ∃ u : (A -> Prop) -> Prop, (_57427 u) ∧ ((∀ c : A -> Prop, (@IN (A -> Prop) c u) -> _57428 c) ∧ ((@INTERS A u) = s))) := by
   rfl
 
-noncomputable def ARBITRARY {A : Type _} [Nonempty A] : Set (Set A) -> Prop := fun _57563 : (A -> Prop) -> Prop => True
-theorem ARBITRARY_def {A : Type _} [Nonempty A] : (@ARBITRARY A _) = (fun _57563 : (A -> Prop) -> Prop => True) := by apply Eq.refl (@ARBITRARY A _)
+noncomputable def ARBITRARY {A : NonemptyType} : Set (Set A) -> Prop := fun _57563 : (A -> Prop) -> Prop => True
+theorem ARBITRARY_def {A : NonemptyType} : (@ARBITRARY A) = (fun _57563 : (A -> Prop) -> Prop => True) := by apply Eq.refl (@ARBITRARY A)
 
 /-!
 ## Aligments involving finite sets
@@ -4544,9 +4609,9 @@ def FINRECaux {A B : Type _} (f : A -> B -> B) (b : B) : Nat -> Set A -> B -> Pr
   - `(f x b, n+1) ∈ FINREC(b₀,s,f)` whenever `(b,n) ∈ FINREC(b₀,s\{x},f)`
 Intuitively, `FINREC(b₀, s, f)` is the set of all iterations of `f` for some `b₀ : B` over elements of `S`
 -/
-def FINREC {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B -> B) -> B -> Set A -> B -> Nat -> Prop :=
+def FINREC {A B : NonemptyType} : (A -> B -> B) -> B -> Set A -> B -> Nat -> Prop :=
   fun f b s a n => FINRECaux f b n s a
-theorem FINREC_def {A B : Type _} [Nonempty A] [Nonempty B] : (@FINREC A B _ _) = (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> B -> (A -> Prop) -> B -> Nat -> Prop) _ (fun FINREC' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> B -> (A -> Prop) -> B -> Nat -> Prop => ∀ _42261 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), (∀ f : A -> B -> B, ∀ s : A -> Prop, ∀ a : B, ∀ b : B, (FINREC' _42261 f b s a (NUMERAL Nat.zero)) = ((s = (@EMPTY A _)) ∧ (a = b))) ∧ (∀ b : B, ∀ s : A -> Prop, ∀ n : Nat, ∀ a : B, ∀ f : A -> B -> B, (FINREC' _42261 f b s a (Nat.succ n)) = (∃ x : A, ∃ c : B, (@IN A _ x s) ∧ ((FINREC' _42261 f b (@DELETE A _ s x) c n) ∧ (a = (f x c)))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
+theorem FINREC_def {A B : NonemptyType} : (@FINREC A B) = (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> B -> (A -> Prop) -> B -> Nat -> Prop) (fun FINREC' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) -> (A -> B -> B) -> B -> (A -> Prop) -> B -> Nat -> Prop => ∀ _42261 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))), (∀ f : A -> B -> B, ∀ s : A -> Prop, ∀ a : B, ∀ b : B, (FINREC' _42261 f b s a (NUMERAL Nat.zero)) = ((s = (@EMPTY A)) ∧ (a = b))) ∧ (∀ b : B, ∀ s : A -> Prop, ∀ n : Nat, ∀ a : B, ∀ f : A -> B -> B, (FINREC' _42261 f b s a (Nat.succ n)) = (∃ x : A, ∃ c : B, (@IN A x s) ∧ ((FINREC' _42261 f b (@DELETE A s x) c n) ∧ (a = (f x c)))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT1 (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))) := by
   epsilon_elim
   · intro tag
     constructor
@@ -4563,8 +4628,8 @@ theorem FINREC_def {A B : Type _} [Nonempty A] [Nonempty B] : (@FINREC A B _ _) 
 
 open Classical in
 /-- The `ε`-definition of `ITSET` coming from HOL Light, kept as the fallback value. -/
-noncomputable def HITSET {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B -> B) -> Set A -> B -> B :=
-  fun f s b => Classical.epsilon (fun g : Set A -> B =>
+noncomputable def HITSET {A B : NonemptyType} : (A -> B -> B) -> Set A -> B -> B :=
+  fun f s b => epp (fun g : Set A -> B =>
     g ∅ = b ∧ ∀ (x : A) (s : Set A), Set.Finite s ->
       g (insert x s) = if x ∈ s then g s else f x (g s)) s
 
@@ -4611,22 +4676,21 @@ theorem itset_unique {A B : Type _} (f : A -> B -> B) (b : B) (g g' : Set A -> B
     rw [hg.2 a t ht, hg'.2 a t ht, ih]
 
 open Classical in
-theorem HITSET_eq_foldSet {A B : Type _} [Nonempty A] [Nonempty B] (f : A -> B -> B)
-    [LeftCommutative f] (b : B) (s : Set A) (hs : s.Finite) : HITSET f s b = foldSet f b s := by
+theorem HITSET_eq_foldSet {A B : NonemptyType} (f : A -> B -> B) [LeftCommutative f] (b : B) (s : Set A) (hs : s.Finite) : HITSET f s b = foldSet f b s := by
   have hsat : ∃ g : Set A -> B, g ∅ = b ∧ ∀ (x : A) (s : Set A), Set.Finite s ->
       g (insert x s) = if x ∈ s then g s else f x (g s) :=
     ⟨foldSet f b, foldSet_empty f b, fun x s hs => foldSet_insert f b x s hs⟩
-  have spec := Classical.epsilon_spec hsat
+  have spec := epp_spec hsat
   exact itset_unique f b _ _ spec ⟨foldSet_empty f b, fun x s hs => foldSet_insert f b x s hs⟩ s hs
 
 open Classical in
 /-- `ITSET f s b` iterates `f` over the elements of `s`. Whenever the HOL Light
 specification actually determines a value -- that is, on finite `s` with left-commutative
 `f` -- it is computed by `foldSet`; elsewhere it falls back to the HOL Light `ε`-term. -/
-noncomputable def ITSET {A B : Type _} [Nonempty A] [Nonempty B] : (A -> B -> B) -> Set A -> B -> B :=
+noncomputable def ITSET {A B : NonemptyType} : (A -> B -> B) -> Set A -> B -> B :=
   fun f s b => if LeftCommutative f ∧ Set.Finite s then foldSet f b s else HITSET f s b
 open Classical in
-theorem ITSET_def {A B : Type _} [Nonempty A] [Nonempty B] : (@ITSET A B _ _) = (fun _43111 : A -> B -> B => fun _43112 : A -> Prop => fun _43113 : B => @Classical.epsilon ((A -> Prop) -> B) _ (fun g : (A -> Prop) -> B => ((g (@EMPTY A _)) = _43113) ∧ (∀ x : A, ∀ s : A -> Prop, (@FINITE A _ s) -> (g (@INSERT A _ x s)) = (@COND B _ (@IN A _ x s) (g s) (_43111 x (g s))))) _43112) := by
+theorem ITSET_def {A B : NonemptyType} : (@ITSET A B) = (fun _43111 : A -> B -> B => fun _43112 : A -> Prop => fun _43113 : B => @epp ((A -> Prop) -> B) (fun g : (A -> Prop) -> B => ((g (@EMPTY A)) = _43113) ∧ (∀ x : A, ∀ s : A -> Prop, (@FINITE A s) -> (g (@INSERT A x s)) = (@COND B (@IN A x s) (g s) (_43111 x (g s))))) _43112) := by
   funext f s b
   change (if LeftCommutative f ∧ Set.Finite s then foldSet f b s else HITSET f s b) = HITSET f s b
   by_cases h : LeftCommutative f ∧ Set.Finite s
@@ -4635,15 +4699,15 @@ theorem ITSET_def {A B : Type _} [Nonempty A] [Nonempty B] : (@ITSET A B _ _) = 
     exact (HITSET_eq_foldSet f b s h.2).symm
   · rw [if_neg h]
 
-noncomputable def HCARD {A : Type _} [Nonempty A] : Set A -> Nat := fun S : Set A => ITSET (fun _ => Nat.succ) S 0
+noncomputable def HCARD {A : NonemptyType} : Set A -> Nat := fun S : Set A => ITSET (fun _ => Nat.succ) S 0
 
 open Classical in
-noncomputable def CARD {A : Type _} [Nonempty A] : Set A -> Nat := fun S : Set A => if S.Finite then S.ncard else HCARD S
+noncomputable def CARD {A : NonemptyType} : Set A -> Nat := fun S : Set A => if S.Finite then S.ncard else HCARD S
 
 open Classical in
-theorem ncard_eq_ITSET_succ {A : Type _} [Nonempty A] :
+theorem ncard_eq_ITSET_succ {A : NonemptyType} :
     ∀ S : Set A, S.Finite →
-      Set.ncard S = @ITSET A Nat _ _ (fun _ : A => fun n : Nat => Nat.succ n) S (NUMERAL Nat.zero) := by
+      Set.ncard S = @ITSET A Nat (fun _ : A => fun n : Nat => Nat.succ n) S (NUMERAL Nat.zero) := by
   have hlen : ∀ l : List A,
       l.foldr (fun _ : A => fun n : Nat => Nat.succ n) (NUMERAL Nat.zero) = l.length := by
     intro l
@@ -4657,7 +4721,7 @@ theorem ncard_eq_ITSET_succ {A : Type _} [Nonempty A] :
     Set.ncard_eq_toFinset_card S hS]
 
 open Classical in
-theorem CARD_def {A : Type _} [Nonempty A] : (@CARD A _) = (fun _43314 : A -> Prop => @ITSET A Nat _ _ (fun x : A => fun n : Nat => Nat.succ n) _43314 (NUMERAL Nat.zero)) := by
+theorem CARD_def {A : NonemptyType} : (@CARD A) = (fun _43314 : A -> Prop => @ITSET A Nat (fun x : A => fun n : Nat => Nat.succ n) _43314 (NUMERAL Nat.zero)) := by
   funext S
   change (if Set.Finite S then Set.ncard S else HCARD S) = _
   by_cases hS : Set.Finite (S : Set A)
@@ -4666,14 +4730,14 @@ theorem CARD_def {A : Type _} [Nonempty A] : (@CARD A _) = (fun _43314 : A -> Pr
 
 open Classical in
 /-- The usable half of the `CARD` alignment: `CARD_def` only pins down the HOL `ε`-term. -/
-theorem CARD_eq_ncard {A : Type _} [Nonempty A] {S : Set A} (hS : S.Finite) :
+theorem CARD_eq_ncard {A : NonemptyType} {S : Set A} (hS : S.Finite) :
     CARD S = Set.ncard S := by
   change (if Set.Finite S then Set.ncard S else HCARD S) = _
   rw [if_pos hS]
 
-noncomputable def HAS_SIZE {A : Type _} [Nonempty A] : Set A -> Nat -> Prop :=
+noncomputable def HAS_SIZE {A : NonemptyType} : Set A -> Nat -> Prop :=
   fun (s : Set A) (n : Nat) => s.Finite ∧ s.ncard = n
-theorem HAS_SIZE_def {A : Type _} [Nonempty A] : (@HAS_SIZE A _) = (fun _43489 : A -> Prop => fun _43490 : Nat => (@FINITE A _ _43489) ∧ ((@CARD A _ _43489) = _43490)):= by
+theorem HAS_SIZE_def {A : NonemptyType} : (@HAS_SIZE A) = (fun _43489 : A -> Prop => fun _43490 : Nat => (@FINITE A _43489) ∧ ((@CARD A _43489) = _43490)):= by
   funext s n
   apply propext
   constructor
@@ -4681,8 +4745,8 @@ theorem HAS_SIZE_def {A : Type _} [Nonempty A] : (@HAS_SIZE A _) = (fun _43489 :
   · rintro ⟨hf, hc⟩ ; exact ⟨hf, (CARD_eq_ncard hf).symm.trans hc⟩
 
 open Classical in
-noncomputable def list_of_set {A : Type _} [Nonempty A] : Set A -> List A := fun _56512 : A -> Prop => @Classical.epsilon (List A) _ (fun l : List A => ((@set_of_list A _ l) = _56512) ∧ ((@LENGTH A _ l) = (@CARD A _ _56512)))
-theorem list_of_set_def {A : Type _} [Nonempty A] : (@list_of_set A _) = (fun _56512 : A -> Prop => @Classical.epsilon (List A) _ (fun l : List A => ((@set_of_list A _ l) = _56512) ∧ ((@LENGTH A _ l) = (@CARD A _ _56512)))) := by apply Eq.refl (@list_of_set A _)
+noncomputable def list_of_set {A : NonemptyType} : Set A -> List A := fun _56512 : A -> Prop => @epp (List A) (fun l : List A => ((@set_of_list A l) = _56512) ∧ ((@LENGTH A l) = (@CARD A _56512)))
+theorem list_of_set_def {A : NonemptyType} : (@list_of_set A) = (fun _56512 : A -> Prop => @epp (List A) (fun l : List A => ((@set_of_list A l) = _56512) ∧ ((@LENGTH A l) = (@CARD A _56512)))) := by apply Eq.refl (@list_of_set A)
 
 /-
 HOL Light's specification only says that the list
@@ -4693,18 +4757,18 @@ What does hold, for finite `S`, is the specification itself.
 -/
 
 /-- `A` and `B` may live in different universes, hence the `Cardinal.lift`s. -/
-noncomputable def le_c {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] : Set A -> Set B -> Prop :=
+noncomputable def le_c {A : NonemptyType.{u}} {B : NonemptyType.{v}} : Set A -> Set B -> Prop :=
   fun (s : Set A) (t : Set B) => Cardinal.lift.{v} (Cardinal.mk ↥s) ≤ Cardinal.lift.{u} (Cardinal.mk ↥t)
 
 open Classical in
-theorem le_c_iff {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] (s : Set A) (t : Set B) :
+theorem le_c_iff {A : NonemptyType.{u}} {B : NonemptyType.{v}} (s : Set A) (t : Set B) :
     le_c s t ↔ ∃ f : A -> B, (∀ x : A, x ∈ s -> f x ∈ t) ∧
       (∀ x : A, ∀ y : A, (x ∈ s ∧ y ∈ s ∧ f x = f y) -> x = y) := by
   unfold le_c
   rw [Cardinal.lift_mk_le']
   constructor
   · rintro ⟨e⟩
-    refine ⟨fun x => if h : x ∈ s then (e ⟨x, h⟩ : B) else Classical.arbitrary B, ?_, ?_⟩
+    refine ⟨fun x => if h : x ∈ s then (e ⟨x, h⟩).1 else Classical.arbitrary B, ?_, ?_⟩
     · intro x hx
       dsimp only
       rw [dif_pos hx]
@@ -4718,36 +4782,36 @@ theorem le_c_iff {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] (s : Set A)
     intro x y hxy
     exact Subtype.ext (hinj x.1 y.1 ⟨x.2, y.2, congrArg Subtype.val hxy⟩)
 
-theorem le_c_def {A B : Type _} [Nonempty A] [Nonempty B] : (@le_c A B _ _) = (fun _64157 : A -> Prop => fun _64158 : B -> Prop => ∃ f : A -> B, (∀ x : A, (@IN A _ x _64157) -> @IN B _ (f x) _64158) ∧ (∀ x : A, ∀ y : A, ((@IN A _ x _64157) ∧ ((@IN A _ y _64157) ∧ ((f x) = (f y)))) -> x = y)) := by
+theorem le_c_def {A B : NonemptyType} : (@le_c A B) = (fun _64157 : A -> Prop => fun _64158 : B -> Prop => ∃ f : A -> B, (∀ x : A, (@IN A x _64157) -> @IN B (f x) _64158) ∧ (∀ x : A, ∀ y : A, ((@IN A x _64157) ∧ ((@IN A y _64157) ∧ ((f x) = (f y)))) -> x = y)) := by
   funext s t
   exact propext (le_c_iff s t)
 
-noncomputable def lt_c {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] : Set A -> Set B -> Prop :=
+noncomputable def lt_c {A : NonemptyType.{u}} {B : NonemptyType.{v}} : Set A -> Set B -> Prop :=
   fun (s : Set A) (t : Set B) => Cardinal.lift.{v} (Cardinal.mk ↥s) < Cardinal.lift.{u} (Cardinal.mk ↥t)
-theorem lt_c_def {A B : Type _} [Nonempty A] [Nonempty B] : (@lt_c A B _ _) = (fun _64169 : A -> Prop => fun _64170 : B -> Prop => (@le_c A B _ _ _64169 _64170) ∧ (¬ (@le_c B A _ _ _64170 _64169))) := by
+theorem lt_c_def {A B : NonemptyType} : (@lt_c A B) = (fun _64169 : A -> Prop => fun _64170 : B -> Prop => (@le_c A B _64169 _64170) ∧ (¬ (@le_c B A _64170 _64169))) := by
   rfl
 
-noncomputable def eq_c {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] : Set A -> Set B -> Prop :=
+noncomputable def eq_c {A : NonemptyType.{u}} {B : NonemptyType.{v}} : Set A -> Set B -> Prop :=
   fun (s : Set A) (t : Set B) => Cardinal.lift.{v} (Cardinal.mk ↥s) = Cardinal.lift.{u} (Cardinal.mk ↥t)
 
 open Classical in
-theorem eq_c_iff {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] (s : Set A) (t : Set B) :
+theorem eq_c_iff {A : NonemptyType.{u}} {B : NonemptyType.{v}} (s : Set A) (t : Set B) :
     eq_c s t ↔ ∃ f : A -> B, (∀ x : A, x ∈ s -> f x ∈ t) ∧
       (∀ y : B, y ∈ t -> ∃! x : A, x ∈ s ∧ f x = y) := by
   unfold eq_c
   rw [Cardinal.lift_mk_eq']
   constructor
   · rintro ⟨e⟩
-    refine ⟨fun x => if h : x ∈ s then (e ⟨x, h⟩ : B) else Classical.arbitrary B, ?_, ?_⟩
+    refine ⟨fun x => if h : x ∈ s then (e ⟨x, h⟩).1 else Classical.arbitrary B, ?_, ?_⟩
     · intro x hx
       dsimp only
       rw [dif_pos hx]
       exact (e ⟨x, hx⟩).2
     · intro y hy
-      refine ⟨(e.symm ⟨y, hy⟩ : A), ⟨(e.symm ⟨y, hy⟩).2, ?_⟩, ?_⟩
+      refine ⟨(e.symm ⟨y, hy⟩).1, ⟨(e.symm ⟨y, hy⟩).2, ?_⟩, ?_⟩
       · dsimp only
         rw [dif_pos (e.symm ⟨y, hy⟩).2]
-        have h : e ⟨(e.symm ⟨y, hy⟩ : A), (e.symm ⟨y, hy⟩).2⟩ = ⟨y, hy⟩ := by
+        have h : e ⟨(e.symm ⟨y, hy⟩).1, (e.symm ⟨y, hy⟩).2⟩ = ⟨y, hy⟩ := by
           rw [Subtype.coe_eta] ; exact e.apply_symm_apply _
         exact congrArg Subtype.val h
       · rintro x ⟨hx, hfx⟩
@@ -4766,25 +4830,25 @@ theorem eq_c_iff {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] (s : Set A)
       obtain ⟨x, ⟨hx, hfx⟩, _⟩ := huniq y hy
       exact ⟨⟨x, hx⟩, Subtype.ext hfx⟩
 
-theorem eq_c_def {A B : Type _} [Nonempty A] [Nonempty B] : (@eq_c A B _ _) = (fun _64181 : A -> Prop => fun _64182 : B -> Prop => ∃ f : A -> B, (∀ x : A, (@IN A _ x _64181) -> @IN B _ (f x) _64182) ∧ (∀ y : B, (@IN B _ y _64182) -> @EXISTSUNIQUE A _ (fun x : A => (@IN A _ x _64181) ∧ ((f x) = y)))) := by
+theorem eq_c_def {A B : NonemptyType} : (@eq_c A B) = (fun _64181 : A -> Prop => fun _64182 : B -> Prop => ∃ f : A -> B, (∀ x : A, (@IN A x _64181) -> @IN B (f x) _64182) ∧ (∀ y : B, (@IN B y _64182) -> @EXISTSUNIQUE A (fun x : A => (@IN A x _64181) ∧ ((f x) = y)))) := by
   funext s t
   exact propext (eq_c_iff s t)
 
-noncomputable def ge_c {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] : Set A -> Set B -> Prop :=
+noncomputable def ge_c {A : NonemptyType.{u}} {B : NonemptyType.{v}} : Set A -> Set B -> Prop :=
   fun (s : Set A) (t : Set B) => Cardinal.lift.{u} (Cardinal.mk ↥t) ≤ Cardinal.lift.{v} (Cardinal.mk ↥s)
-theorem ge_c_def {A B : Type _} [Nonempty A] [Nonempty B] : (@ge_c A B _ _) = (fun _64193 : A -> Prop => fun _64194 : B -> Prop => @le_c B A _ _ _64194 _64193) := by apply Eq.refl (@ge_c A B _ _)
+theorem ge_c_def {A B : NonemptyType} : (@ge_c A B) = (fun _64193 : A -> Prop => fun _64194 : B -> Prop => @le_c B A _64194 _64193) := by apply Eq.refl (@ge_c A B)
 
-noncomputable def gt_c {A : Type u} {B : Type v} [Nonempty A] [Nonempty B] : Set A -> Set B -> Prop :=
+noncomputable def gt_c {A : NonemptyType.{u}} {B : NonemptyType.{v}} : Set A -> Set B -> Prop :=
   fun (s : Set A) (t : Set B) => Cardinal.lift.{u} (Cardinal.mk ↥t) < Cardinal.lift.{v} (Cardinal.mk ↥s)
-theorem gt_c_def {A B : Type _} [Nonempty A] [Nonempty B] : (@gt_c A B _ _) = (fun _64205 : A -> Prop => fun _64206 : B -> Prop => @lt_c B A _ _ _64206 _64205) := by apply Eq.refl (@gt_c A B _ _)
+theorem gt_c_def {A B : NonemptyType} : (@gt_c A B) = (fun _64205 : A -> Prop => fun _64206 : B -> Prop => @lt_c B A _64206 _64205) := by apply Eq.refl (@gt_c A B)
 
-noncomputable def COUNTABLE {A : Type _} [Nonempty A] : Set A -> Prop := fun (S : Set A) => S.Countable
-theorem COUNTABLE_def {A : Type _} [Nonempty A] : (@COUNTABLE A _) = (fun _64356 : A -> Prop => @ge_c Nat A _ _ (@UNIV Nat _) _64356) := by
+noncomputable def COUNTABLE {A : NonemptyType} : Set A -> Prop := fun (S : Set A) => S.Countable
+theorem COUNTABLE_def {A : NonemptyType} : (@COUNTABLE A) = (fun _64356 : A -> Prop => @ge_c Nat A (@UNIV Nat) _64356) := by
   funext S
   unfold COUNTABLE
   apply propext
   rw [Set.countable_iff_exists_injOn]
-  rw [show (@ge_c Nat A _ _ (@UNIV Nat _) S) = @le_c A Nat _ _ S (@UNIV Nat _) from rfl,
+  rw [show (@ge_c Nat A (@UNIV Nat) S) = @le_c A Nat S (@UNIV Nat) from rfl,
     le_c_iff, UNIV]
   constructor
   · rintro ⟨f, hf⟩
@@ -4799,10 +4863,10 @@ theorem COUNTABLE_def {A : Type _} [Nonempty A] : (@COUNTABLE A _) = (fun _64356
 open Classical in
 noncomputable def sup : Set Real -> Real := fun S : Set Real =>
   if Set.Nonempty S ∧ BddAbove S then sSup S
-  else @Classical.epsilon Real _ (fun a : Real => (∀ x : Real, (@IN Real _ x S) -> real_le x a) ∧ (∀ b : Real, (∀ x : Real, (@IN Real _ x S) -> real_le x b) -> real_le a b))
+  else @epp Real (fun a : Real => (∀ x : Real, (@IN Real x S) -> real_le x a) ∧ (∀ b : Real, (∀ x : Real, (@IN Real x S) -> real_le x b) -> real_le a b))
 
 open Classical in
-theorem sup_def : sup = (fun _64361 : Real -> Prop => @Classical.epsilon Real _ (fun a : Real => (∀ x : Real, (@IN Real _ x _64361) -> real_le x a) ∧ (∀ b : Real, (∀ x : Real, (@IN Real _ x _64361) -> real_le x b) -> real_le a b))) := by
+theorem sup_def : sup = (fun _64361 : Real -> Prop => @epp Real (fun a : Real => (∀ x : Real, (@IN Real x _64361) -> real_le x a) ∧ (∀ b : Real, (∀ x : Real, (@IN Real x _64361) -> real_le x b) -> real_le a b))) := by
   funext S
   change (if Set.Nonempty S ∧ BddAbove S then sSup S else _) = _
   by_cases h : Set.Nonempty S ∧ BddAbove S
@@ -4818,10 +4882,10 @@ theorem sup_def : sup = (fun _64361 : Real -> Prop => @Classical.epsilon Real _ 
 open Classical in
 noncomputable def inf : Set Real -> Real := fun S : Set Real =>
   if Set.Nonempty S ∧ BddBelow S then sInf S
-  else @Classical.epsilon Real _ (fun a : Real => (∀ x : Real, (@IN Real _ x S) -> real_le a x) ∧ (∀ b : Real, (∀ x : Real, (@IN Real _ x S) -> real_le b x) -> real_le b a))
+  else @epp Real (fun a : Real => (∀ x : Real, (@IN Real x S) -> real_le a x) ∧ (∀ b : Real, (∀ x : Real, (@IN Real x S) -> real_le b x) -> real_le b a))
 
 open Classical in
-theorem inf_def : inf = (fun _65220 : Real -> Prop => @Classical.epsilon Real _ (fun a : Real => (∀ x : Real, (@IN Real _ x _65220) -> real_le a x) ∧ (∀ b : Real, (∀ x : Real, (@IN Real _ x _65220) -> real_le b x) -> real_le b a))) := by
+theorem inf_def : inf = (fun _65220 : Real -> Prop => @epp Real (fun a : Real => (∀ x : Real, (@IN Real x _65220) -> real_le a x) ∧ (∀ b : Real, (∀ x : Real, (@IN Real x _65220) -> real_le b x) -> real_le b a))) := by
   funext S
   change (if Set.Nonempty S ∧ BddBelow S then sInf S else _) = _
   by_cases h : Set.Nonempty S ∧ BddBelow S
@@ -4836,7 +4900,7 @@ theorem inf_def : inf = (fun _65220 : Real -> Prop => @Classical.epsilon Real _ 
 
 noncomputable def has_inf : Set Real -> Real -> Prop := fun S b => IsGLB S b
 
-theorem has_inf_def : has_inf = (fun _66570 : Real -> Prop => fun _66571 : Real => ∀ c : Real, (∀ x : Real, (@IN Real _ x _66570) -> real_le c x) = (real_le c _66571)) := by
+theorem has_inf_def : has_inf = (fun _66570 : Real -> Prop => fun _66571 : Real => ∀ c : Real, (∀ x : Real, (@IN Real x _66570) -> real_le c x) = (real_le c _66571)) := by
   simp only [real_le, IN]
   unfold has_inf
   funext S b
@@ -4851,7 +4915,7 @@ theorem has_inf_def : has_inf = (fun _66570 : Real -> Prop => fun _66571 : Real 
 
 noncomputable def has_sup : Set Real -> Real -> Prop := fun S b => IsLUB S b
 
-theorem has_sup_def : has_sup = (fun _66582 : Real -> Prop => fun _66583 : Real => ∀ c : Real, (∀ x : Real, (@IN Real _ x _66582) -> real_le x c) = (real_le _66583 c)) := by
+theorem has_sup_def : has_sup = (fun _66582 : Real -> Prop => fun _66583 : Real => ∀ c : Real, (∀ x : Real, (@IN Real x _66582) -> real_le x c) = (real_le _66583 c)) := by
   simp only [real_le, IN]
   unfold has_sup
   funext S b
@@ -4865,18 +4929,18 @@ theorem has_sup_def : has_sup = (fun _66582 : Real -> Prop => fun _66583 : Real 
     exact (Iff.of_eq (h b)).2 le_rfl x hx
 
 noncomputable def dotdot : Nat -> Nat -> Set Nat := fun n m => (Set.Icc n m : Set ℕ)
-theorem dotdot_def : dotdot = (fun _67008 : Nat => fun _67009 : Nat => @GSPEC Nat _ (fun GEN_PVAR_231 : Nat => ∃ x : Nat, @SETSPEC Nat _ GEN_PVAR_231 ((Nat.le _67008 x) ∧ (Nat.le x _67009)) x)) := by
+theorem dotdot_def : dotdot = (fun _67008 : Nat => fun _67009 : Nat => @GSPEC Nat (fun GEN_PVAR_231 : Nat => ∃ x : Nat, @SETSPEC Nat GEN_PVAR_231 ((Nat.le _67008 x) ∧ (Nat.le x _67009)) x)) := by
   unfold dotdot
   set_align
 
-noncomputable def neutral {A : Type _} [Nonempty A] : (A -> A -> A) -> A := fun _68920 : A -> A -> A => @Classical.epsilon A _ (fun x : A => ∀ y : A, ((_68920 x y) = y) ∧ ((_68920 y x) = y))
-theorem neutral_def {A : Type _} [Nonempty A] : (@neutral A _) = (fun _68920 : A -> A -> A => @Classical.epsilon A _ (fun x : A => ∀ y : A, ((_68920 x y) = y) ∧ ((_68920 y x) = y))) := by apply Eq.refl (@neutral A _)
+noncomputable def neutral {A : NonemptyType} : (A -> A -> A) -> A := fun _68920 : A -> A -> A => @epp A (fun x : A => ∀ y : A, ((_68920 x y) = y) ∧ ((_68920 y x) = y))
+theorem neutral_def {A : NonemptyType} : (@neutral A) = (fun _68920 : A -> A -> A => @epp A (fun x : A => ∀ y : A, ((_68920 x y) = y) ∧ ((_68920 y x) = y))) := by apply Eq.refl (@neutral A)
 
-noncomputable def monoidal {A : Type _} [Nonempty A] : (A -> A -> A) -> Prop := fun _68925 : A -> A -> A => (∀ x : A, ∀ y : A, (_68925 x y) = (_68925 y x)) ∧ ((∀ x : A, ∀ y : A, ∀ z : A, (_68925 x (_68925 y z)) = (_68925 (_68925 x y) z)) ∧ (∀ x : A, (_68925 (@neutral A _ _68925) x) = x))
-theorem monoidal_def {A : Type _} [Nonempty A] : (@monoidal A _) = (fun _68925 : A -> A -> A => (∀ x : A, ∀ y : A, (_68925 x y) = (_68925 y x)) ∧ ((∀ x : A, ∀ y : A, ∀ z : A, (_68925 x (_68925 y z)) = (_68925 (_68925 x y) z)) ∧ (∀ x : A, (_68925 (@neutral A _ _68925) x) = x))) := by apply Eq.refl (@monoidal A _)
+noncomputable def monoidal {A : NonemptyType} : (A -> A -> A) -> Prop := fun _68925 : A -> A -> A => (∀ x : A, ∀ y : A, (_68925 x y) = (_68925 y x)) ∧ ((∀ x : A, ∀ y : A, ∀ z : A, (_68925 x (_68925 y z)) = (_68925 (_68925 x y) z)) ∧ (∀ x : A, (_68925 (@neutral A _68925) x) = x))
+theorem monoidal_def {A : NonemptyType} : (@monoidal A) = (fun _68925 : A -> A -> A => (∀ x : A, ∀ y : A, (_68925 x y) = (_68925 y x)) ∧ ((∀ x : A, ∀ y : A, ∀ z : A, (_68925 x (_68925 y z)) = (_68925 (_68925 x y) z)) ∧ (∀ x : A, (_68925 (@neutral A _68925) x) = x))) := by apply Eq.refl (@monoidal A)
 
-noncomputable def support {A B : Type _} [Nonempty A] [Nonempty B] : (B -> B -> B) -> (A -> B) -> Set A -> Set A := fun _69010 : B -> B -> B => fun _69011 : A -> B => fun _69012 : A -> Prop => @GSPEC A _ (fun GEN_PVAR_239 : A => ∃ x : A, @SETSPEC A _ GEN_PVAR_239 ((@IN A _ x _69012) ∧ (¬ ((_69011 x) = (@neutral B _ _69010)))) x)
-theorem support_def {A B : Type _} [Nonempty A] [Nonempty B] : (@support A B _ _) = (fun _69010 : B -> B -> B => fun _69011 : A -> B => fun _69012 : A -> Prop => @GSPEC A _ (fun GEN_PVAR_239 : A => ∃ x : A, @SETSPEC A _ GEN_PVAR_239 ((@IN A _ x _69012) ∧ (¬ ((_69011 x) = (@neutral B _ _69010)))) x)) := by apply Eq.refl (@support A B _ _)
+noncomputable def support {A B : NonemptyType} : (B -> B -> B) -> (A -> B) -> Set A -> Set A := fun _69010 : B -> B -> B => fun _69011 : A -> B => fun _69012 : A -> Prop => @GSPEC A (fun GEN_PVAR_239 : A => ∃ x : A, @SETSPEC A GEN_PVAR_239 ((@IN A x _69012) ∧ (¬ ((_69011 x) = (@neutral B _69010)))) x)
+theorem support_def {A B : NonemptyType} : (@support A B) = (fun _69010 : B -> B -> B => fun _69011 : A -> B => fun _69012 : A -> Prop => @GSPEC A (fun GEN_PVAR_239 : A => ∃ x : A, @SETSPEC A GEN_PVAR_239 ((@IN A x _69012) ∧ (¬ ((_69011 x) = (@neutral B _69010)))) x)) := by apply Eq.refl (@support A B)
 
 /-!
 ### `iterate` as a Mathlib big operator
@@ -4887,12 +4951,12 @@ may perfectly well be infinite.  That is exactly the contract of Mathlib's `finp
 (`∏ᶠ i ∈ s, f i`) and `finsum` (`∑ᶠ i ∈ s, f i`), so the two agree unconditionally on any
 commutative monoid.
 -/
-noncomputable def iterate {A B : Type _} [Nonempty A] [Nonempty B] : (B -> B -> B) -> Set A -> (A -> B) -> B := fun _69031 : B -> B -> B => fun _69032 : A -> Prop => fun _69033 : A -> B => @COND B _ (@FINITE A _ (@support A B _ _ _69031 _69033 _69032)) (@ITSET A B _ _ (fun x : A => fun a : B => _69031 (_69033 x) a) (@support A B _ _ _69031 _69033 _69032) (@neutral B _ _69031)) (@neutral B _ _69031)
-theorem iterate_def {A B : Type _} [Nonempty A] [Nonempty B] : (@iterate A B _ _) = (fun _69031 : B -> B -> B => fun _69032 : A -> Prop => fun _69033 : A -> B => @COND B _ (@FINITE A _ (@support A B _ _ _69031 _69033 _69032)) (@ITSET A B _ _ (fun x : A => fun a : B => _69031 (_69033 x) a) (@support A B _ _ _69031 _69033 _69032) (@neutral B _ _69031)) (@neutral B _ _69031)) := by apply Eq.refl (@iterate A B _ _)
+noncomputable def iterate {A B : NonemptyType} : (B -> B -> B) -> Set A -> (A -> B) -> B := fun _69031 : B -> B -> B => fun _69032 : A -> Prop => fun _69033 : A -> B => @COND B (@FINITE A (@support A B _69031 _69033 _69032)) (@ITSET A B (fun x : A => fun a : B => _69031 (_69033 x) a) (@support A B _69031 _69033 _69032) (@neutral B _69031)) (@neutral B _69031)
+theorem iterate_def {A B : NonemptyType} : (@iterate A B) = (fun _69031 : B -> B -> B => fun _69032 : A -> Prop => fun _69033 : A -> B => @COND B (@FINITE A (@support A B _69031 _69033 _69032)) (@ITSET A B (fun x : A => fun a : B => _69031 (_69033 x) a) (@support A B _69031 _69033 _69032) (@neutral B _69031)) (@neutral B _69031)) := by apply Eq.refl (@iterate A B)
 
 /-- `1` is the unique two-sided unit of multiplication, so it is what `neutral` picks. -/
-theorem neutral_mul {M : Type _} [CommMonoid M] [Nonempty M] :
-    @neutral M _ (fun x y : M => x * y) = 1 := by
+theorem neutral_mul {M : NonemptyType} [CommMonoid M] :
+    @neutral M (fun x y : M => x * y) = 1 := by
   symm
   unfold neutral
   apply align_epsilon
@@ -4903,9 +4967,8 @@ theorem neutral_mul {M : Type _} [CommMonoid M] [Nonempty M] :
     rw [mul_one] at h
     exact h.symm
 
-theorem support_mul {A M : Type _} [Nonempty A] [CommMonoid M] [Nonempty M]
-    (f : A -> M) (s : Set A) :
-    @support A M _ _ (fun x y : M => x * y) f s = s ∩ Function.mulSupport f := by
+theorem support_mul {A M : NonemptyType} [CommMonoid M] (f : A -> M) (s : Set A) :
+    @support A M (fun x y : M => x * y) f s = s ∩ Function.mulSupport f := by
   unfold support GSPEC SETSPEC setOf IN
   rw [neutral_mul]
   funext x
@@ -4920,9 +4983,8 @@ theorem leftCommutative_mul {A M : Type _} [CommMonoid M] (f : A -> M) :
     LeftCommutative (fun (x : A) (a : M) => f x * a) :=
   ⟨fun a b c => by rw [← mul_assoc, ← mul_assoc, mul_comm (f a)]⟩
 
-theorem ITSET_mul_eq_prod {A M : Type _} [Nonempty A] [CommMonoid M] [Nonempty M]
-    (f : A -> M) (S : Set A) (hS : S.Finite) :
-    @ITSET A M _ _ (fun x a => f x * a) S 1 = ∏ x ∈ hS.toFinset, f x := by
+theorem ITSET_mul_eq_prod {A M : NonemptyType} [CommMonoid M] (f : A -> M) (S : Set A) (hS : S.Finite) :
+    @ITSET A M (fun x a => f x * a) S 1 = ∏ x ∈ hS.toFinset, f x := by
   unfold ITSET
   rw [if_pos ⟨leftCommutative_mul f, hS⟩, foldSet, dif_pos hS]
   rw [Finset.prod_eq_multiset_prod, ← Finset.coe_toList]
@@ -4930,17 +4992,16 @@ theorem ITSET_mul_eq_prod {A M : Type _} [Nonempty A] [CommMonoid M] [Nonempty M
   | nil => simp
   | cons a t ih => simp [ih]
 
-theorem iterate_eq_finprod {A M : Type _} [Nonempty A] [CommMonoid M] [Nonempty M]
-    (s : Set A) (f : A -> M) :
-    @iterate A M _ _ (fun x y : M => x * y) s f = ∏ᶠ i ∈ s, f i := by
+theorem iterate_eq_finprod {A M : NonemptyType} [CommMonoid M] (s : Set A) (f : A -> M) :
+    @iterate A M (fun x y : M => x * y) s f = ∏ᶠ i ∈ s, f i := by
   unfold iterate COND FINITE
   rw [support_mul, neutral_mul]
   by_cases h : (s ∩ Function.mulSupport f).Finite
   · rw [if_pos h, finprod_mem_eq_prod f h, ITSET_mul_eq_prod f _ h]
   · rw [if_neg h, finprod_mem_eq_one_of_infinite h]
 
-theorem neutral_add {M : Type _} [AddCommMonoid M] [Nonempty M] :
-    @neutral M _ (fun x y : M => x + y) = 0 := by
+theorem neutral_add {M : NonemptyType} [AddCommMonoid M] :
+    @neutral M (fun x y : M => x + y) = 0 := by
   symm
   unfold neutral
   apply align_epsilon
@@ -4951,9 +5012,8 @@ theorem neutral_add {M : Type _} [AddCommMonoid M] [Nonempty M] :
     rw [add_zero] at h
     exact h.symm
 
-theorem support_add {A M : Type _} [Nonempty A] [AddCommMonoid M] [Nonempty M]
-    (f : A -> M) (s : Set A) :
-    @support A M _ _ (fun x y : M => x + y) f s = s ∩ Function.support f := by
+theorem support_add {A M : NonemptyType} [AddCommMonoid M] (f : A -> M) (s : Set A) :
+    @support A M (fun x y : M => x + y) f s = s ∩ Function.support f := by
   unfold support GSPEC SETSPEC setOf IN
   rw [neutral_add]
   funext x
@@ -4968,9 +5028,8 @@ theorem leftCommutative_add {A M : Type _} [AddCommMonoid M] (f : A -> M) :
     LeftCommutative (fun (x : A) (a : M) => f x + a) :=
   ⟨fun a b c => by rw [← add_assoc, ← add_assoc, add_comm (f a)]⟩
 
-theorem ITSET_add_eq_sum {A M : Type _} [Nonempty A] [AddCommMonoid M] [Nonempty M]
-    (f : A -> M) (S : Set A) (hS : S.Finite) :
-    @ITSET A M _ _ (fun x a => f x + a) S 0 = ∑ x ∈ hS.toFinset, f x := by
+theorem ITSET_add_eq_sum {A M : NonemptyType} [AddCommMonoid M] (f : A -> M) (S : Set A) (hS : S.Finite) :
+    @ITSET A M (fun x a => f x + a) S 0 = ∑ x ∈ hS.toFinset, f x := by
   unfold ITSET
   rw [if_pos ⟨leftCommutative_add f, hS⟩, foldSet, dif_pos hS]
   rw [Finset.sum_eq_multiset_sum, ← Finset.coe_toList]
@@ -4978,9 +5037,8 @@ theorem ITSET_add_eq_sum {A M : Type _} [Nonempty A] [AddCommMonoid M] [Nonempty
   | nil => simp
   | cons a t ih => simp [ih]
 
-theorem iterate_eq_finsum {A M : Type _} [Nonempty A] [AddCommMonoid M] [Nonempty M]
-    (s : Set A) (f : A -> M) :
-    @iterate A M _ _ (fun x y : M => x + y) s f = ∑ᶠ i ∈ s, f i := by
+theorem iterate_eq_finsum {A M : NonemptyType} [AddCommMonoid M] (s : Set A) (f : A -> M) :
+    @iterate A M (fun x y : M => x + y) s f = ∑ᶠ i ∈ s, f i := by
   unfold iterate COND FINITE
   rw [support_add, neutral_add]
   by_cases h : (s ∩ Function.support f).Finite
@@ -4990,43 +5048,43 @@ theorem iterate_eq_finsum {A M : Type _} [Nonempty A] [AddCommMonoid M] [Nonempt
 /--
 HOL Light's ordered iteration for non-commutative operations along a linear order.
 -/
-noncomputable def iterato {A K : Type _} [Nonempty A] [Nonempty K] : Set A -> A -> (A -> A -> A) -> (K -> K -> Prop) -> Set K -> (K -> A) -> A := @Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A) _ (fun itty : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A => ∀ _76787 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∀ dom : A -> Prop, ∀ neut : A, ∀ op : A -> A -> A, ∀ ltle : K -> K -> Prop, ∀ k : K -> Prop, ∀ f : K -> A, (itty _76787 dom neut op ltle k f) = (@COND A _ ((@FINITE K _ (@GSPEC K _ (fun GEN_PVAR_265 : K => ∃ i : K, @SETSPEC K _ GEN_PVAR_265 ((@IN K _ i k) ∧ (@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _))))) i))) ∧ (¬ ((@GSPEC K _ (fun GEN_PVAR_266 : K => ∃ i : K, @SETSPEC K _ GEN_PVAR_266 ((@IN K _ i k) ∧ (@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _))))) i)) = (@EMPTY K _)))) (@LET K A _ _ (fun i : K => @LET_END A _ (op (f i) (itty _76787 dom neut op ltle (@GSPEC K _ (fun GEN_PVAR_267 : K => ∃ j : K, @SETSPEC K _ GEN_PVAR_267 ((@IN K _ j (@DELETE K _ k i)) ∧ (@IN A _ (f j) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _))))) j)) f))) (@COND K _ (∃ i : K, (@IN K _ i k) ∧ ((@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K _ j k) ∧ (@IN A _ (f j) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))))) -> j = i))) (@Classical.epsilon K _ (fun i : K => (@IN K _ i k) ∧ ((@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K _ j k) ∧ (@IN A _ (f j) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))))) -> j = i)))) (@Classical.epsilon K _ (fun i : K => (@IN K _ i k) ∧ (@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))))))) neut)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))))))
-theorem iterato_def {A K : Type _} [Nonempty A] [Nonempty K] : (@iterato A K _ _) = (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A) _ (fun itty : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A => ∀ _76787 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∀ dom : A -> Prop, ∀ neut : A, ∀ op : A -> A -> A, ∀ ltle : K -> K -> Prop, ∀ k : K -> Prop, ∀ f : K -> A, (itty _76787 dom neut op ltle k f) = (@COND A _ ((@FINITE K _ (@GSPEC K _ (fun GEN_PVAR_265 : K => ∃ i : K, @SETSPEC K _ GEN_PVAR_265 ((@IN K _ i k) ∧ (@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _))))) i))) ∧ (¬ ((@GSPEC K _ (fun GEN_PVAR_266 : K => ∃ i : K, @SETSPEC K _ GEN_PVAR_266 ((@IN K _ i k) ∧ (@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _))))) i)) = (@EMPTY K _)))) (@LET K A _ _ (fun i : K => @LET_END A _ (op (f i) (itty _76787 dom neut op ltle (@GSPEC K _ (fun GEN_PVAR_267 : K => ∃ j : K, @SETSPEC K _ GEN_PVAR_267 ((@IN K _ j (@DELETE K _ k i)) ∧ (@IN A _ (f j) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _))))) j)) f))) (@COND K _ (∃ i : K, (@IN K _ i k) ∧ ((@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K _ j k) ∧ (@IN A _ (f j) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))))) -> j = i))) (@Classical.epsilon K _ (fun i : K => (@IN K _ i k) ∧ ((@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K _ j k) ∧ (@IN A _ (f j) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))))) -> j = i)))) (@Classical.epsilon K _ (fun i : K => (@IN K _ i k) ∧ (@IN A _ (f i) (@DIFF A _ dom (@INSERT A _ neut (@EMPTY A _)))))))) neut)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))))))) := by apply Eq.refl (@iterato A K _ _)
+noncomputable def iterato {A K : NonemptyType} : Set A -> A -> (A -> A -> A) -> (K -> K -> Prop) -> Set K -> (K -> A) -> A := @epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A) (fun itty : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A => ∀ _76787 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∀ dom : A -> Prop, ∀ neut : A, ∀ op : A -> A -> A, ∀ ltle : K -> K -> Prop, ∀ k : K -> Prop, ∀ f : K -> A, (itty _76787 dom neut op ltle k f) = (@COND A ((@FINITE K (@GSPEC K (fun GEN_PVAR_265 : K => ∃ i : K, @SETSPEC K GEN_PVAR_265 ((@IN K i k) ∧ (@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A))))) i))) ∧ (¬ ((@GSPEC K (fun GEN_PVAR_266 : K => ∃ i : K, @SETSPEC K GEN_PVAR_266 ((@IN K i k) ∧ (@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A))))) i)) = (@EMPTY K)))) (@LET K A (fun i : K => @LET_END A (op (f i) (itty _76787 dom neut op ltle (@GSPEC K (fun GEN_PVAR_267 : K => ∃ j : K, @SETSPEC K GEN_PVAR_267 ((@IN K j (@DELETE K k i)) ∧ (@IN A (f j) (@DIFF A dom (@INSERT A neut (@EMPTY A))))) j)) f))) (@COND K (∃ i : K, (@IN K i k) ∧ ((@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K j k) ∧ (@IN A (f j) (@DIFF A dom (@INSERT A neut (@EMPTY A)))))) -> j = i))) (@epp K (fun i : K => (@IN K i k) ∧ ((@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K j k) ∧ (@IN A (f j) (@DIFF A dom (@INSERT A neut (@EMPTY A)))))) -> j = i)))) (@epp K (fun i : K => (@IN K i k) ∧ (@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A)))))))) neut)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))))))
+theorem iterato_def {A K : NonemptyType} : (@iterato A K) = (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A) (fun itty : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) -> (A -> Prop) -> A -> (A -> A -> A) -> (K -> K -> Prop) -> (K -> Prop) -> (K -> A) -> A => ∀ _76787 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))), ∀ dom : A -> Prop, ∀ neut : A, ∀ op : A -> A -> A, ∀ ltle : K -> K -> Prop, ∀ k : K -> Prop, ∀ f : K -> A, (itty _76787 dom neut op ltle k f) = (@COND A ((@FINITE K (@GSPEC K (fun GEN_PVAR_265 : K => ∃ i : K, @SETSPEC K GEN_PVAR_265 ((@IN K i k) ∧ (@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A))))) i))) ∧ (¬ ((@GSPEC K (fun GEN_PVAR_266 : K => ∃ i : K, @SETSPEC K GEN_PVAR_266 ((@IN K i k) ∧ (@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A))))) i)) = (@EMPTY K)))) (@LET K A (fun i : K => @LET_END A (op (f i) (itty _76787 dom neut op ltle (@GSPEC K (fun GEN_PVAR_267 : K => ∃ j : K, @SETSPEC K GEN_PVAR_267 ((@IN K j (@DELETE K k i)) ∧ (@IN A (f j) (@DIFF A dom (@INSERT A neut (@EMPTY A))))) j)) f))) (@COND K (∃ i : K, (@IN K i k) ∧ ((@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K j k) ∧ (@IN A (f j) (@DIFF A dom (@INSERT A neut (@EMPTY A)))))) -> j = i))) (@epp K (fun i : K => (@IN K i k) ∧ ((@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A)))) ∧ (∀ j : K, ((ltle j i) ∧ ((@IN K j k) ∧ (@IN A (f j) (@DIFF A dom (@INSERT A neut (@EMPTY A)))))) -> j = i)))) (@epp K (fun i : K => (@IN K i k) ∧ (@IN A (f i) (@DIFF A dom (@INSERT A neut (@EMPTY A)))))))) neut)) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 (BIT1 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT1 Nat.zero))))))))))))))) := by apply Eq.refl (@iterato A K)
 
-noncomputable def nproduct {A : Type _} [Nonempty A] : Set A -> (A -> Nat) -> Nat :=
+noncomputable def nproduct {A : NonemptyType} : Set A -> (A -> Nat) -> Nat :=
   fun (s : Set A) (f : A -> Nat) => ∏ᶠ i ∈ s, f i
-theorem nproduct_def {A : Type _} [Nonempty A] : (@nproduct A _) = (@iterate A Nat _ _ Nat.mul) := by
+theorem nproduct_def {A : NonemptyType} : (@nproduct A) = (@iterate A Nat Nat.mul) := by
   funext s f
   exact (iterate_eq_finprod s f).symm
 
-noncomputable def iproduct {A : Type _} [Nonempty A] : Set A -> (A -> ℤ) -> ℤ :=
+noncomputable def iproduct {A : NonemptyType} : Set A -> (A -> ℤ) -> ℤ :=
   fun (s : Set A) (f : A -> ℤ) => ∏ᶠ i ∈ s, f i
-theorem iproduct_def {A : Type _} [Nonempty A] : (@iproduct A _) = (@iterate A ℤ _ _ int_mul) := by
+theorem iproduct_def {A : NonemptyType} : (@iproduct A) = (@iterate A ℤ int_mul) := by
   funext s f
   exact (iterate_eq_finprod s f).symm
 
-noncomputable def product {A : Type _} [Nonempty A] : Set A -> (A -> Real) -> Real :=
+noncomputable def product {A : NonemptyType} : Set A -> (A -> Real) -> Real :=
   fun (s : Set A) (f : A -> Real) => ∏ᶠ i ∈ s, f i
-theorem product_def {A : Type _} [Nonempty A] : (@product A _) = (@iterate A Real _ _ real_mul) := by
+theorem product_def {A : NonemptyType} : (@product A) = (@iterate A Real real_mul) := by
   rw [real_mul]
   funext s f
   exact (iterate_eq_finprod s f).symm
 
-noncomputable def isum {A : Type _} [Nonempty A] : Set A -> (A -> ℤ) -> ℤ :=
+noncomputable def isum {A : NonemptyType} : Set A -> (A -> ℤ) -> ℤ :=
   fun (s : Set A) (f : A -> ℤ) => ∑ᶠ i ∈ s, f i
-theorem isum_def {A : Type _} [Nonempty A] : (@isum A _) = (@iterate A ℤ _ _ int_add) := by
+theorem isum_def {A : NonemptyType} : (@isum A) = (@iterate A ℤ int_add) := by
   funext s f
   exact (iterate_eq_finsum s f).symm
 
-noncomputable def nsum {A : Type _} [Nonempty A] : Set A -> (A -> Nat) -> Nat :=
+noncomputable def nsum {A : NonemptyType} : Set A -> (A -> Nat) -> Nat :=
   fun (s : Set A) (f : A -> Nat) => ∑ᶠ i ∈ s, f i
-theorem nsum_def {A : Type _} [Nonempty A] : (@nsum A _) = (@iterate A Nat _ _ Nat.add) := by
+theorem nsum_def {A : NonemptyType} : (@nsum A) = (@iterate A Nat Nat.add) := by
   funext s f
   exact (iterate_eq_finsum s f).symm
 
-noncomputable def sum {A : Type _} [Nonempty A] : Set A -> (A -> Real) -> Real :=
+noncomputable def sum {A : NonemptyType} : Set A -> (A -> Real) -> Real :=
   fun (s : Set A) (f : A -> Real) => ∑ᶠ i ∈ s, f i
-theorem sum_def {A : Type _} [Nonempty A] : (@sum A _) = (@iterate A Real _ _ real_add) := by
+theorem sum_def {A : NonemptyType} : (@sum A) = (@iterate A Real real_add) := by
   rw [real_add]
   funext s f
   exact (iterate_eq_finsum s f).symm
@@ -5043,7 +5101,7 @@ A function `f : ℝ → ℝ` is a polynomial if it is of the form `∑_{i=0..m} 
 -/
 noncomputable def polynomial_function : (Real -> Real) -> Prop :=
   fun f => ∃ p : Polynomial ℝ, ∀ x : ℝ, f x = Polynomial.eval x p
-theorem polynomial_function_def : polynomial_function = (fun _94200 : Real -> Real => ∃ m : Nat, ∃ c : Nat -> Real, ∀ x : Real, (_94200 x) = (@sum Nat _ (dotdot (NUMERAL Nat.zero) m) (fun i : Nat => real_mul (c i) (real_pow x i)))):= by
+theorem polynomial_function_def : polynomial_function = (fun _94200 : Real -> Real => ∃ m : Nat, ∃ c : Nat -> Real, ∀ x : Real, (_94200 x) = (@sum Nat (dotdot (NUMERAL Nat.zero) m) (fun i : Nat => real_mul (c i) (real_pow x i)))):= by
   funext f
   apply propext
   unfold polynomial_function sum dotdot NUMERAL
@@ -5064,11 +5122,11 @@ theorem polynomial_function_def : polynomial_function = (fun _94200 : Real -> Re
 ## Vector space constructors
 -/
 open Classical in
-noncomputable def dimindex {A : Type _} [Nonempty A] : Set A -> Nat :=
+noncomputable def dimindex {A : NonemptyType} : Set A -> Nat :=
   fun _ => if Finite A then Nat.card A else 1
 
 open Classical in
-theorem dimindex_def {A : Type _} [Nonempty A] : (@dimindex A _) = (fun _94242 : A -> Prop => @COND Nat _ (@FINITE A _ (@UNIV A _)) (@CARD A _ (@UNIV A _)) (NUMERAL (BIT1 Nat.zero))):= by
+theorem dimindex_def {A : NonemptyType} : (@dimindex A) = (fun _94242 : A -> Prop => @COND Nat (@FINITE A (@UNIV A)) (@CARD A (@UNIV A)) (NUMERAL (BIT1 Nat.zero))):= by
   funext S
   unfold UNIV
   change (if Finite A then Nat.card A else 1) = if (Set.univ : Set A).Finite then _ else _
@@ -5084,7 +5142,7 @@ theorem dimindex_def {A : Type _} [Nonempty A] : (@dimindex A _) = (fun _94242 :
 
 open Classical in
 /-- HOL Light has no empty types, so `dimindex` is always at least `1`. -/
-theorem one_le_dimindex {A : Type _} [Nonempty A] : 1 ≤ @dimindex A _ (@UNIV A _) := by
+theorem one_le_dimindex {A : NonemptyType} : 1 ≤ @dimindex A (@UNIV A) := by
   unfold dimindex
   by_cases h : Finite A
   · rw [if_pos h] ; haveI := h ; exact Nat.card_pos
@@ -5110,8 +5168,8 @@ theorem mk_dest_enum {n : Nat} (h : 0 < n) (k : enum_type h) :
   exact Fin.ext rfl
 
 theorem dest_mk_enum {n : Nat} (h : 0 < n) (k : Nat) :
-    (@IN Nat _ k (dotdot (NUMERAL (BIT1 Nat.zero)) n)) = (dest_enum (mk_enum h k) = k) := by
-  have hmem : @IN Nat _ k (dotdot (NUMERAL (BIT1 Nat.zero)) n) ↔ (1 ≤ k ∧ k ≤ n) := Set.mem_Icc
+    (@IN Nat k (dotdot (NUMERAL (BIT1 Nat.zero)) n)) = (dest_enum (mk_enum h k) = k) := by
+  have hmem : @IN Nat k (dotdot (NUMERAL (BIT1 Nat.zero)) n) ↔ (1 ≤ k ∧ k ≤ n) := Set.mem_Icc
   apply propext
   rw [hmem]
   unfold dest_enum mk_enum
@@ -5133,131 +5191,131 @@ theorem dest_mk_enum {n : Nat} (h : 0 < n) (k : Nat) :
 ### `finite_image`: the index type of `A`
 -/
 
-theorem dimindex_pos (A : Type _) [Nonempty A] : 0 < @dimindex A _ (@UNIV A _) :=
+theorem dimindex_pos (A : NonemptyType) : 0 < @dimindex A (@UNIV A) :=
   one_le_dimindex
 
-noncomputable abbrev finite_image (A : Type _) [Nonempty A] :=
+noncomputable abbrev finite_image (A : NonemptyType) :=
   enum_type (dimindex_pos A)
 
-instance {A : Type _} [Nonempty A] : Nonempty (finite_image A) := ⟨⟨0, dimindex_pos A⟩⟩
+instance {A : NonemptyType} : Nonempty (finite_image A) := ⟨⟨0, dimindex_pos A⟩⟩
 
-noncomputable def finite_index {A : Type _} [Nonempty A] : Nat -> finite_image A :=
+noncomputable def finite_index {A : NonemptyType} : Nat -> finite_image A :=
   mk_enum (dimindex_pos A)
 
-noncomputable def dest_finite_image {A : Type _} [Nonempty A] : (finite_image A) -> Nat :=
+noncomputable def dest_finite_image {A : NonemptyType} : (finite_image A) -> Nat :=
   dest_enum
 
-theorem axiom_27 : ∀ {A : Type*} [Nonempty A] (a : finite_image A), (@finite_index A _ (@dest_finite_image A _ a)) = a :=
-  fun {A} _ => mk_dest_enum (dimindex_pos A)
+theorem axiom_27 : ∀ {A : NonemptyType} (a : finite_image A), (@finite_index A (@dest_finite_image A a)) = a :=
+  fun {A} => mk_dest_enum (dimindex_pos A)
 
-theorem axiom_28 : ∀ {A : Type*} [Nonempty A] (r : Nat), ((fun x : Nat => @IN Nat _ x (dotdot (NUMERAL (BIT1 Nat.zero)) (@dimindex A _ (@UNIV A _)))) r) = ((@dest_finite_image A _ (@finite_index A _ r)) = r) :=
-  fun {A} _ => dest_mk_enum (dimindex_pos A)
+theorem axiom_28 : ∀ {A : NonemptyType} (r : Nat), ((fun x : Nat => @IN Nat x (dotdot (NUMERAL (BIT1 Nat.zero)) (@dimindex A (@UNIV A)))) r) = ((@dest_finite_image A (@finite_index A r)) = r) :=
+  fun {A} => dest_mk_enum (dimindex_pos A)
 
 /-! ### `cart`: `A` to the power of the index type of `B` -/
 
-noncomputable abbrev cart (A B : Type _) [Nonempty A] [Nonempty B] :=
+noncomputable abbrev cart (A B : NonemptyType) :=
   (finite_image B) -> A
 
-noncomputable def mk_cart {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def mk_cart {A B : NonemptyType} :
     ((finite_image B) -> A) -> cart A B := id
 
-noncomputable def dest_cart {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def dest_cart {A B : NonemptyType} :
     (cart A B) -> (finite_image B) -> A := id
 
-theorem axiom_29 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (a : cart A B), (@mk_cart A B _ _ (@dest_cart A B _ _ a)) = a :=
-  fun {A B} _ _ _ => rfl
+theorem axiom_29 : ∀ {A B : NonemptyType} (a : cart A B), (@mk_cart A B (@dest_cart A B a)) = a :=
+  fun {A B} _ => rfl
 
-theorem axiom_30 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (r : (finite_image B) -> A), ((fun f : (finite_image B) -> A => True) r) = ((@dest_cart A B _ _ (@mk_cart A B _ _ r)) = r) :=
-  fun {A B} _ _ r => (eq_true (rfl : (@dest_cart A B _ _ (@mk_cart A B _ _ r)) = r)).symm
+theorem axiom_30 : ∀ {A B : NonemptyType} (r : (finite_image B) -> A), ((fun f : (finite_image B) -> A => True) r) = ((@dest_cart A B (@mk_cart A B r)) = r) :=
+  fun {A B} r => (eq_true (rfl : (@dest_cart A B (@mk_cart A B r)) = r)).symm
 
 /-!
 ### Arithmetic on index types
 -/
 
-theorem finite_sum_pos (A B : Type _) [Nonempty A] [Nonempty B] :
-    0 < Nat.add (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _)) :=
+theorem finite_sum_pos (A B : NonemptyType) :
+    0 < Nat.add (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B)) :=
   Nat.lt_of_lt_of_le (dimindex_pos A) (Nat.le_add_right _ _)
 
-noncomputable abbrev finite_sum (A B : Type _) [Nonempty A] [Nonempty B] :=
+noncomputable abbrev finite_sum (A B : NonemptyType) :=
   enum_type (finite_sum_pos A B)
 
-instance {A B : Type _} [Nonempty A] [Nonempty B] : Nonempty (finite_sum A B) :=
+instance {A B : NonemptyType} : Nonempty (finite_sum A B) :=
   ⟨⟨0, finite_sum_pos A B⟩⟩
 
-noncomputable def mk_finite_sum {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def mk_finite_sum {A B : NonemptyType} :
     Nat -> finite_sum A B := mk_enum (finite_sum_pos A B)
 
-noncomputable def dest_finite_sum {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def dest_finite_sum {A B : NonemptyType} :
     (finite_sum A B) -> Nat := dest_enum
 
-theorem axiom_31 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (a : finite_sum A B), (@mk_finite_sum A B _ _ (@dest_finite_sum A B _ _ a)) = a :=
-  fun {A B} _ _ => mk_dest_enum (finite_sum_pos A B)
+theorem axiom_31 : ∀ {A B : NonemptyType} (a : finite_sum A B), (@mk_finite_sum A B (@dest_finite_sum A B a)) = a :=
+  fun {A B} => mk_dest_enum (finite_sum_pos A B)
 
-theorem axiom_32 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (r : Nat), ((fun x : Nat => @IN Nat _ x (dotdot (NUMERAL (BIT1 Nat.zero)) (Nat.add (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _))))) r) = ((@dest_finite_sum A B _ _ (@mk_finite_sum A B _ _ r)) = r) :=
-  fun {A B} _ _ => dest_mk_enum (finite_sum_pos A B)
+theorem axiom_32 : ∀ {A B : NonemptyType} (r : Nat), ((fun x : Nat => @IN Nat x (dotdot (NUMERAL (BIT1 Nat.zero)) (Nat.add (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B))))) r) = ((@dest_finite_sum A B (@mk_finite_sum A B r)) = r) :=
+  fun {A B} => dest_mk_enum (finite_sum_pos A B)
 
-theorem finite_diff_pos (A B : Type _) [Nonempty A] [Nonempty B] :
-    0 < max (Nat.sub (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _))) 1 :=
+theorem finite_diff_pos (A B : NonemptyType) :
+    0 < max (Nat.sub (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B))) 1 :=
   lt_of_lt_of_le Nat.zero_lt_one (le_max_right _ _)
 
 open Classical in
 /-- HOL Light guards the subtraction with a `COND`; `max _ 1` is the same number. -/
-theorem finite_diff_bound (A B : Type _) [Nonempty A] [Nonempty B] :
-    (@COND Nat _ (Nat.lt (@dimindex B _ (@UNIV B _)) (@dimindex A _ (@UNIV A _)))
-      (Nat.sub (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _)))
+theorem finite_diff_bound (A B : NonemptyType) :
+    (@COND Nat (Nat.lt (@dimindex B (@UNIV B)) (@dimindex A (@UNIV A)))
+      (Nat.sub (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B)))
       (NUMERAL (BIT1 Nat.zero)))
-      = max (Nat.sub (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _))) 1 := by
+      = max (Nat.sub (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B))) 1 := by
   unfold COND
   split_ifs with h
-  · have h' : @dimindex B _ (@UNIV B _) < @dimindex A _ (@UNIV A _) := h
-    change (@dimindex A _ (@UNIV A _)) - (@dimindex B _ (@UNIV B _))
-      = max ((@dimindex A _ (@UNIV A _)) - (@dimindex B _ (@UNIV B _))) 1
+  · have h' : @dimindex B (@UNIV B) < @dimindex A (@UNIV A) := h
+    change (@dimindex A (@UNIV A)) - (@dimindex B (@UNIV B))
+      = max ((@dimindex A (@UNIV A)) - (@dimindex B (@UNIV B))) 1
     omega
-  · have h' : ¬ (@dimindex B _ (@UNIV B _) < @dimindex A _ (@UNIV A _)) := h
-    change (1 : Nat) = max ((@dimindex A _ (@UNIV A _)) - (@dimindex B _ (@UNIV B _))) 1
+  · have h' : ¬ (@dimindex B (@UNIV B) < @dimindex A (@UNIV A)) := h
+    change (1 : Nat) = max ((@dimindex A (@UNIV A)) - (@dimindex B (@UNIV B))) 1
     omega
 
-noncomputable abbrev finite_diff (A B : Type _) [Nonempty A] [Nonempty B] :=
+noncomputable abbrev finite_diff (A B : NonemptyType) :=
   enum_type (finite_diff_pos A B)
 
-instance {A B : Type _} [Nonempty A] [Nonempty B] : Nonempty (finite_diff A B) :=
+instance {A B : NonemptyType} : Nonempty (finite_diff A B) :=
   ⟨⟨0, finite_diff_pos A B⟩⟩
 
-noncomputable def mk_finite_diff {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def mk_finite_diff {A B : NonemptyType} :
     Nat -> finite_diff A B := mk_enum (finite_diff_pos A B)
 
-noncomputable def dest_finite_diff {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def dest_finite_diff {A B : NonemptyType} :
     (finite_diff A B) -> Nat := dest_enum
 
-theorem axiom_33 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (a : finite_diff A B), (@mk_finite_diff A B _ _ (@dest_finite_diff A B _ _ a)) = a :=
-  fun {A B} _ _ => mk_dest_enum (finite_diff_pos A B)
+theorem axiom_33 : ∀ {A B : NonemptyType} (a : finite_diff A B), (@mk_finite_diff A B (@dest_finite_diff A B a)) = a :=
+  fun {A B} => mk_dest_enum (finite_diff_pos A B)
 
-theorem axiom_34 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (r : Nat), ((fun x : Nat => @IN Nat _ x (dotdot (NUMERAL (BIT1 Nat.zero)) (@COND Nat _ (Nat.lt (@dimindex B _ (@UNIV B _)) (@dimindex A _ (@UNIV A _))) (Nat.sub (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _))) (NUMERAL (BIT1 Nat.zero))))) r) = ((@dest_finite_diff A B _ _ (@mk_finite_diff A B _ _ r)) = r) :=
-  fun {A B} _ _ r => by
+theorem axiom_34 : ∀ {A B : NonemptyType} (r : Nat), ((fun x : Nat => @IN Nat x (dotdot (NUMERAL (BIT1 Nat.zero)) (@COND Nat (Nat.lt (@dimindex B (@UNIV B)) (@dimindex A (@UNIV A))) (Nat.sub (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B))) (NUMERAL (BIT1 Nat.zero))))) r) = ((@dest_finite_diff A B (@mk_finite_diff A B r)) = r) :=
+  fun {A B} r => by
     rw [finite_diff_bound A B]
     exact dest_mk_enum (finite_diff_pos A B) r
 
-theorem finite_prod_pos (A B : Type _) [Nonempty A] [Nonempty B] :
-    0 < Nat.mul (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _)) :=
+theorem finite_prod_pos (A B : NonemptyType) :
+    0 < Nat.mul (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B)) :=
   Nat.mul_pos (dimindex_pos A) (dimindex_pos B)
 
-noncomputable abbrev finite_prod (A B : Type _) [Nonempty A] [Nonempty B] :=
+noncomputable abbrev finite_prod (A B : NonemptyType) :=
   enum_type (finite_prod_pos A B)
 
-instance {A B : Type _} [Nonempty A] [Nonempty B] : Nonempty (finite_prod A B) :=
+instance {A B : NonemptyType} : Nonempty (finite_prod A B) :=
   ⟨⟨0, finite_prod_pos A B⟩⟩
 
-noncomputable def mk_finite_prod {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def mk_finite_prod {A B : NonemptyType} :
     Nat -> finite_prod A B := mk_enum (finite_prod_pos A B)
 
-noncomputable def dest_finite_prod {A B : Type _} [Nonempty A] [Nonempty B] :
+noncomputable def dest_finite_prod {A B : NonemptyType} :
     (finite_prod A B) -> Nat := dest_enum
 
-theorem axiom_35 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (a : finite_prod A B), (@mk_finite_prod A B _ _ (@dest_finite_prod A B _ _ a)) = a :=
-  fun {A B} _ _ => mk_dest_enum (finite_prod_pos A B)
+theorem axiom_35 : ∀ {A B : NonemptyType} (a : finite_prod A B), (@mk_finite_prod A B (@dest_finite_prod A B a)) = a :=
+  fun {A B} => mk_dest_enum (finite_prod_pos A B)
 
-theorem axiom_36 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (r : Nat), ((fun x : Nat => @IN Nat _ x (dotdot (NUMERAL (BIT1 Nat.zero)) (Nat.mul (@dimindex A _ (@UNIV A _)) (@dimindex B _ (@UNIV B _))))) r) = ((@dest_finite_prod A B _ _ (@mk_finite_prod A B _ _ r)) = r) :=
-  fun {A B} _ _ => dest_mk_enum (finite_prod_pos A B)
+theorem axiom_36 : ∀ {A B : NonemptyType} (r : Nat), ((fun x : Nat => @IN Nat x (dotdot (NUMERAL (BIT1 Nat.zero)) (Nat.mul (@dimindex A (@UNIV A)) (@dimindex B (@UNIV B))))) r) = ((@dest_finite_prod A B (@mk_finite_prod A B r)) = r) :=
+  fun {A B} => dest_mk_enum (finite_prod_pos A B)
 
 /-!
 ### `tybit0` and `tybit1`
@@ -5265,20 +5323,20 @@ theorem axiom_36 : ∀ {A B : Type*} [Nonempty A] [Nonempty B] (r : Nat), ((fun 
 
 section CopyType
 
-variable {A : Type _} [Nonempty A]
+variable {A : NonemptyType}
 
 noncomputable def cp_dest (a : A) : recspace A :=
-  @CONSTR A _ (NUMERAL Nat.zero) a (fun _ : Nat => @BOTTOM A _)
+  @CONSTR A (NUMERAL Nat.zero) a (fun _ : Nat => @BOTTOM A)
 
 def cp_pred (r : recspace A) : Prop := ∃ a : A, r = cp_dest a
 
-noncomputable def cp_mk (r : recspace A) : A := Classical.epsilon (fun a => cp_dest a = r)
+noncomputable def cp_mk (r : recspace A) : A := epp (fun a => cp_dest a = r)
 
 theorem cp_dest_inj {a b : A} (h : cp_dest a = cp_dest b) : a = b :=
   ((Iff.of_eq (CONSTR_INJ _ _ _ _ _ _)).1 h).2.1
 
 theorem cp_mk_dest (a : A) : cp_mk (cp_dest a) = a :=
-  cp_dest_inj (Classical.epsilon_spec (⟨a, rfl⟩ : ∃ b : A, cp_dest b = cp_dest a))
+  cp_dest_inj (epp_spec (⟨a, rfl⟩ : ∃ b : A, cp_dest b = cp_dest a))
 
 theorem cp_dest_mk (r : recspace A) :
     (∀ P : (recspace A) -> Prop, (∀ r' : recspace A, (∃ a : A, r' = cp_dest a) -> P r') -> P r)
@@ -5293,94 +5351,93 @@ theorem cp_dest_mk (r : recspace A) :
 
 end CopyType
 
-noncomputable abbrev tybit0 (A : Type _) [Nonempty A] := finite_sum A A
+noncomputable abbrev tybit0 (A : NonemptyType) := finite_sum A A
 
-noncomputable def _mk_tybit0 {A : Type _} [Nonempty A] :
+noncomputable def _mk_tybit0 {A : NonemptyType} :
     (recspace (finite_sum A A)) -> tybit0 A := cp_mk
 
-noncomputable def _dest_tybit0 {A : Type _} [Nonempty A] :
+noncomputable def _dest_tybit0 {A : NonemptyType} :
     (tybit0 A) -> recspace (finite_sum A A) := cp_dest
 
-noncomputable abbrev tybit1 (A : Type _) [Nonempty A] :=
+noncomputable abbrev tybit1 (A : NonemptyType) :=
   finite_sum (finite_sum A A) Unit
 
-noncomputable def _mk_tybit1 {A : Type _} [Nonempty A] :
+noncomputable def _mk_tybit1 {A : NonemptyType} :
     (recspace (finite_sum (finite_sum A A) Unit)) -> tybit1 A := cp_mk
 
-noncomputable def _dest_tybit1 {A : Type _} [Nonempty A] :
+noncomputable def _dest_tybit1 {A : NonemptyType} :
     (tybit1 A) -> recspace (finite_sum (finite_sum A A) Unit) := cp_dest
 
-theorem axiom_37 : ∀ {A : Type*} [Nonempty A] (a : tybit0 A), (@_mk_tybit0 A _ (@_dest_tybit0 A _ a)) = a :=
-  fun {A} _ => cp_mk_dest
+theorem axiom_37 : ∀ {A : NonemptyType} (a : tybit0 A), (@_mk_tybit0 A (@_dest_tybit0 A a)) = a :=
+  fun {A} => cp_mk_dest
 
-theorem axiom_38 : ∀ {A : Type*} [Nonempty A] (r : recspace (finite_sum A A)), ((fun a : recspace (finite_sum A A) => ∀ tybit0' : (recspace (finite_sum A A)) -> Prop, (∀ a' : recspace (finite_sum A A), (∃ a'' : finite_sum A A, a' = ((fun a''' : finite_sum A A => @CONSTR (finite_sum A A) _ (NUMERAL Nat.zero) a''' (fun n : Nat => @BOTTOM (finite_sum A A) _)) a'')) -> tybit0' a') -> tybit0' a) r) = ((@_dest_tybit0 A _ (@_mk_tybit0 A _ r)) = r) :=
-  fun {A} _ => cp_dest_mk
+theorem axiom_38 : ∀ {A : NonemptyType} (r : recspace (finite_sum A A)), ((fun a : recspace (finite_sum A A) => ∀ tybit0' : (recspace (finite_sum A A)) -> Prop, (∀ a' : recspace (finite_sum A A), (∃ a'' : finite_sum A A, a' = ((fun a''' : finite_sum A A => @CONSTR (finite_sum A A) (NUMERAL Nat.zero) a''' (fun n : Nat => @BOTTOM (finite_sum A A))) a'')) -> tybit0' a') -> tybit0' a) r) = ((@_dest_tybit0 A (@_mk_tybit0 A r)) = r) :=
+  fun {A} => cp_dest_mk
 
-theorem axiom_39 : ∀ {A : Type*} [Nonempty A] (a : tybit1 A), (@_mk_tybit1 A _ (@_dest_tybit1 A _ a)) = a :=
-  fun {A} _ => cp_mk_dest
+theorem axiom_39 : ∀ {A : NonemptyType} (a : tybit1 A), (@_mk_tybit1 A (@_dest_tybit1 A a)) = a :=
+  fun {A} => cp_mk_dest
 
-theorem axiom_40 : ∀ {A : Type*} [Nonempty A] (r : recspace (finite_sum (finite_sum A A) Unit)), ((fun a : recspace (finite_sum (finite_sum A A) Unit) => ∀ tybit1' : (recspace (finite_sum (finite_sum A A) Unit)) -> Prop, (∀ a' : recspace (finite_sum (finite_sum A A) Unit), (∃ a'' : finite_sum (finite_sum A A) Unit, a' = ((fun a''' : finite_sum (finite_sum A A) Unit => @CONSTR (finite_sum (finite_sum A A) Unit) _ (NUMERAL Nat.zero) a''' (fun n : Nat => @BOTTOM (finite_sum (finite_sum A A) Unit) _)) a'')) -> tybit1' a') -> tybit1' a) r) = ((@_dest_tybit1 A _ (@_mk_tybit1 A _ r)) = r) :=
-  fun {A} _ => cp_dest_mk
+theorem axiom_40 : ∀ {A : NonemptyType} (r : recspace (finite_sum (finite_sum A A) Unit)), ((fun a : recspace (finite_sum (finite_sum A A) Unit) => ∀ tybit1' : (recspace (finite_sum (finite_sum A A) Unit)) -> Prop, (∀ a' : recspace (finite_sum (finite_sum A A) Unit), (∃ a'' : finite_sum (finite_sum A A) Unit, a' = ((fun a''' : finite_sum (finite_sum A A) Unit => @CONSTR (finite_sum (finite_sum A A) Unit) (NUMERAL Nat.zero) a''' (fun n : Nat => @BOTTOM (finite_sum (finite_sum A A) Unit))) a'')) -> tybit1' a') -> tybit1' a) r) = ((@_dest_tybit1 A (@_mk_tybit1 A r)) = r) :=
+  fun {A} => cp_dest_mk
 
-noncomputable def dollar {A N' : Type _} [Nonempty A] [Nonempty N'] : (cart A N') -> Nat -> A := fun _94652 : cart A N' => fun _94653 : Nat => @dest_cart A N' _ _ _94652 (@finite_index N' _ _94653)
-theorem dollar_def {A N' : Type _} [Nonempty A] [Nonempty N'] : (@dollar A N' _ _) = (fun _94652 : cart A N' => fun _94653 : Nat => @dest_cart A N' _ _ _94652 (@finite_index N' _ _94653)) := by apply Eq.refl (@dollar A N' _ _)
+noncomputable def dollar {A N' : NonemptyType} : (cart A N') -> Nat -> A := fun _94652 : cart A N' => fun _94653 : Nat => @dest_cart A N' _94652 (@finite_index N' _94653)
+theorem dollar_def {A N' : NonemptyType} : (@dollar A N') = (fun _94652 : cart A N' => fun _94653 : Nat => @dest_cart A N' _94652 (@finite_index N' _94653)) := by apply Eq.refl (@dollar A N')
 
-noncomputable def lambda {A B : Type _} [Nonempty A] [Nonempty B] : (Nat -> A) -> cart A B := fun _94688 : Nat -> A => @Classical.epsilon (cart A B) _ (fun f : cart A B => ∀ i : Nat, ((Nat.le (NUMERAL (BIT1 Nat.zero)) i) ∧ (Nat.le i (@dimindex B _ (@UNIV B _)))) -> (@dollar A B _ _ f i) = (_94688 i))
-theorem lambda_def {A B : Type _} [Nonempty A] [Nonempty B] : (@lambda A B _ _) = (fun _94688 : Nat -> A => @Classical.epsilon (cart A B) _ (fun f : cart A B => ∀ i : Nat, ((Nat.le (NUMERAL (BIT1 Nat.zero)) i) ∧ (Nat.le i (@dimindex B _ (@UNIV B _)))) -> (@dollar A B _ _ f i) = (_94688 i))) := by apply Eq.refl (@lambda A B _ _)
+noncomputable def lambda {A B : NonemptyType} : (Nat -> A) -> cart A B := fun _94688 : Nat -> A => @epp (cart A B) (fun f : cart A B => ∀ i : Nat, ((Nat.le (NUMERAL (BIT1 Nat.zero)) i) ∧ (Nat.le i (@dimindex B (@UNIV B)))) -> (@dollar A B f i) = (_94688 i))
+theorem lambda_def {A B : NonemptyType} : (@lambda A B) = (fun _94688 : Nat -> A => @epp (cart A B) (fun f : cart A B => ∀ i : Nat, ((Nat.le (NUMERAL (BIT1 Nat.zero)) i) ∧ (Nat.le i (@dimindex B (@UNIV B)))) -> (@dollar A B f i) = (_94688 i))) := by apply Eq.refl (@lambda A B)
 
-theorem lambda_eq {A B : Type _} [Nonempty A] [Nonempty B] (f : Nat -> A) :
-    @lambda A B _ _ f = fun k : finite_image B => f (@dest_finite_image B _ k) := by
+theorem lambda_eq {A B : NonemptyType} (f : Nat -> A) :
+    @lambda A B f = fun k : finite_image B => f (@dest_finite_image B k) := by
   unfold lambda
-  refine (align_epsilon _ _ (fun k : finite_image B => f (@dest_finite_image B _ k)) ?_ ?_).symm
+  refine (align_epsilon _ _ (fun k : finite_image B => f (@dest_finite_image B k)) ?_ ?_).symm
   · intro i hi
-    have hm : @IN Nat _ i (dotdot (NUMERAL (BIT1 Nat.zero)) (@dimindex B _ (@UNIV B _))) :=
+    have hm : @IN Nat i (dotdot (NUMERAL (BIT1 Nat.zero)) (@dimindex B (@UNIV B))) :=
       Set.mem_Icc.2 ⟨hi.1, hi.2⟩
     exact congrArg f ((Iff.of_eq (dest_mk_enum (dimindex_pos B) i)).1 hm)
   · intro g _ hg
     funext k
-    have hb : (Nat.le (NUMERAL (BIT1 Nat.zero)) (@dest_finite_image B _ k))
-        ∧ (Nat.le (@dest_finite_image B _ k) (@dimindex B _ (@UNIV B _))) :=
+    have hb : (Nat.le (NUMERAL (BIT1 Nat.zero)) (@dest_finite_image B k))
+        ∧ (Nat.le (@dest_finite_image B k) (@dimindex B (@UNIV B))) :=
       ⟨Nat.succ_le_succ (Nat.zero_le _), k.isLt⟩
-    have hk : g (@finite_index B _ (@dest_finite_image B _ k)) = f (@dest_finite_image B _ k) :=
-      hg (@dest_finite_image B _ k) hb
-    rw [show @finite_index B _ (@dest_finite_image B _ k) = k from
+    have hk : g (@finite_index B (@dest_finite_image B k)) = f (@dest_finite_image B k) :=
+      hg (@dest_finite_image B k) hb
+    rw [show @finite_index B (@dest_finite_image B k) = k from
       mk_dest_enum (dimindex_pos B) k] at hk
     exact hk.symm
 
-theorem dollar_lambda {A B : Type _} [Nonempty A] [Nonempty B] (f : Nat -> A) (i : Nat)
-    (h1 : 1 ≤ i) (h2 : i ≤ @dimindex B _ (@UNIV B _)) :
-    @dollar A B _ _ (@lambda A B _ _ f) i = f i := by
+theorem dollar_lambda {A B : NonemptyType} (f : Nat -> A) (i : Nat) (h1 : 1 ≤ i) (h2 : i ≤ @dimindex B (@UNIV B)) :
+    @dollar A B (@lambda A B f) i = f i := by
   rw [lambda_eq]
   exact congrArg f ((Iff.of_eq (dest_mk_enum (dimindex_pos B) i)).1 (Set.mem_Icc.2 ⟨h1, h2⟩))
 
-noncomputable def pastecart {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (cart A M) -> (cart A N') -> cart A (finite_sum M N') := fun _94979 : cart A M => fun _94980 : cart A N' => @lambda A (finite_sum M N') _ _ (fun i : Nat => @COND A _ (Nat.le i (@dimindex M _ (@UNIV M _))) (@dollar A M _ _ _94979 i) (@dollar A N' _ _ _94980 (Nat.sub i (@dimindex M _ (@UNIV M _)))))
-theorem pastecart_def {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (@pastecart A M N' _ _ _) = (fun _94979 : cart A M => fun _94980 : cart A N' => @lambda A (finite_sum M N') _ _ (fun i : Nat => @COND A _ (Nat.le i (@dimindex M _ (@UNIV M _))) (@dollar A M _ _ _94979 i) (@dollar A N' _ _ _94980 (Nat.sub i (@dimindex M _ (@UNIV M _)))))) := by apply Eq.refl (@pastecart A M N' _ _ _)
+noncomputable def pastecart {A M N' : NonemptyType} : (cart A M) -> (cart A N') -> cart A (finite_sum M N') := fun _94979 : cart A M => fun _94980 : cart A N' => @lambda A (finite_sum M N') (fun i : Nat => @COND A (Nat.le i (@dimindex M (@UNIV M))) (@dollar A M _94979 i) (@dollar A N' _94980 (Nat.sub i (@dimindex M (@UNIV M)))))
+theorem pastecart_def {A M N' : NonemptyType} : (@pastecart A M N') = (fun _94979 : cart A M => fun _94980 : cart A N' => @lambda A (finite_sum M N') (fun i : Nat => @COND A (Nat.le i (@dimindex M (@UNIV M))) (@dollar A M _94979 i) (@dollar A N' _94980 (Nat.sub i (@dimindex M (@UNIV M)))))) := by apply Eq.refl (@pastecart A M N')
 
-noncomputable def fstcart {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (cart A (finite_sum M N')) -> cart A M := fun _94991 : cart A (finite_sum M N') => @lambda A M _ _ (fun i : Nat => @dollar A (finite_sum M N') _ _ _94991 i)
-theorem fstcart_def {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (@fstcart A M N' _ _ _) = (fun _94991 : cart A (finite_sum M N') => @lambda A M _ _ (fun i : Nat => @dollar A (finite_sum M N') _ _ _94991 i)) := by apply Eq.refl (@fstcart A M N' _ _ _)
+noncomputable def fstcart {A M N' : NonemptyType} : (cart A (finite_sum M N')) -> cart A M := fun _94991 : cart A (finite_sum M N') => @lambda A M (fun i : Nat => @dollar A (finite_sum M N') _94991 i)
+theorem fstcart_def {A M N' : NonemptyType} : (@fstcart A M N') = (fun _94991 : cart A (finite_sum M N') => @lambda A M (fun i : Nat => @dollar A (finite_sum M N') _94991 i)) := by apply Eq.refl (@fstcart A M N')
 
-noncomputable def sndcart {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (cart A (finite_sum M N')) -> cart A N' := fun _94996 : cart A (finite_sum M N') => @lambda A N' _ _ (fun i : Nat => @dollar A (finite_sum M N') _ _ _94996 (Nat.add i (@dimindex M _ (@UNIV M _))))
-theorem sndcart_def {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (@sndcart A M N' _ _ _) = (fun _94996 : cart A (finite_sum M N') => @lambda A N' _ _ (fun i : Nat => @dollar A (finite_sum M N') _ _ _94996 (Nat.add i (@dimindex M _ (@UNIV M _))))) := by apply Eq.refl (@sndcart A M N' _ _ _)
+noncomputable def sndcart {A M N' : NonemptyType} : (cart A (finite_sum M N')) -> cart A N' := fun _94996 : cart A (finite_sum M N') => @lambda A N' (fun i : Nat => @dollar A (finite_sum M N') _94996 (Nat.add i (@dimindex M (@UNIV M))))
+theorem sndcart_def {A M N' : NonemptyType} : (@sndcart A M N') = (fun _94996 : cart A (finite_sum M N') => @lambda A N' (fun i : Nat => @dollar A (finite_sum M N') _94996 (Nat.add i (@dimindex M (@UNIV M))))) := by apply Eq.refl (@sndcart A M N')
 
-noncomputable def _100406 {A : Type _} [Nonempty A] : (finite_sum A A) -> tybit0 A := fun a : finite_sum A A => @_mk_tybit0 A _ ((fun a' : finite_sum A A => @CONSTR (finite_sum A A) _ (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum A A) _)) a)
-theorem _100406_def {A : Type _} [Nonempty A] : (@_100406 A _) = (fun a : finite_sum A A => @_mk_tybit0 A _ ((fun a' : finite_sum A A => @CONSTR (finite_sum A A) _ (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum A A) _)) a)) := by apply Eq.refl (@_100406 A _)
+noncomputable def _100406 {A : NonemptyType} : (finite_sum A A) -> tybit0 A := fun a : finite_sum A A => @_mk_tybit0 A ((fun a' : finite_sum A A => @CONSTR (finite_sum A A) (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum A A))) a)
+theorem _100406_def {A : NonemptyType} : (@_100406 A) = (fun a : finite_sum A A => @_mk_tybit0 A ((fun a' : finite_sum A A => @CONSTR (finite_sum A A) (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum A A))) a)) := by apply Eq.refl (@_100406 A)
 
-noncomputable def mktybit0 {A : Type _} [Nonempty A] : (finite_sum A A) -> tybit0 A := @_100406 A _
-theorem mktybit0_def {A : Type _} [Nonempty A] : (@mktybit0 A _) = (@_100406 A _) := by apply Eq.refl (@mktybit0 A _)
+noncomputable def mktybit0 {A : NonemptyType} : (finite_sum A A) -> tybit0 A := @_100406 A
+theorem mktybit0_def {A : NonemptyType} : (@mktybit0 A) = (@_100406 A) := by apply Eq.refl (@mktybit0 A)
 
-noncomputable def _100425 {A : Type _} [Nonempty A] : (finite_sum (finite_sum A A) Unit) -> tybit1 A := fun a : finite_sum (finite_sum A A) Unit => @_mk_tybit1 A _ ((fun a' : finite_sum (finite_sum A A) Unit => @CONSTR (finite_sum (finite_sum A A) Unit) _ (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum (finite_sum A A) Unit) _)) a)
-theorem _100425_def {A : Type _} [Nonempty A] : (@_100425 A _) = (fun a : finite_sum (finite_sum A A) Unit => @_mk_tybit1 A _ ((fun a' : finite_sum (finite_sum A A) Unit => @CONSTR (finite_sum (finite_sum A A) Unit) _ (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum (finite_sum A A) Unit) _)) a)) := by apply Eq.refl (@_100425 A _)
+noncomputable def _100425 {A : NonemptyType} : (finite_sum (finite_sum A A) Unit) -> tybit1 A := fun a : finite_sum (finite_sum A A) Unit => @_mk_tybit1 A ((fun a' : finite_sum (finite_sum A A) Unit => @CONSTR (finite_sum (finite_sum A A) Unit) (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum (finite_sum A A) Unit))) a)
+theorem _100425_def {A : NonemptyType} : (@_100425 A) = (fun a : finite_sum (finite_sum A A) Unit => @_mk_tybit1 A ((fun a' : finite_sum (finite_sum A A) Unit => @CONSTR (finite_sum (finite_sum A A) Unit) (NUMERAL Nat.zero) a' (fun n : Nat => @BOTTOM (finite_sum (finite_sum A A) Unit))) a)) := by apply Eq.refl (@_100425 A)
 
-noncomputable def mktybit1 {A : Type _} [Nonempty A] : (finite_sum (finite_sum A A) Unit) -> tybit1 A := @_100425 A _
-theorem mktybit1_def {A : Type _} [Nonempty A] : (@mktybit1 A _) = (@_100425 A _) := by apply Eq.refl (@mktybit1 A _)
+noncomputable def mktybit1 {A : NonemptyType} : (finite_sum (finite_sum A A) Unit) -> tybit1 A := @_100425 A
+theorem mktybit1_def {A : NonemptyType} : (@mktybit1 A) = (@_100425 A) := by apply Eq.refl (@mktybit1 A)
 
-noncomputable def vector {A N' : Type _} [Nonempty A] [Nonempty N'] : (List A) -> cart A N' := fun _102119 : List A => @lambda A N' _ _ (fun i : Nat => @EL A _ (Nat.sub i (NUMERAL (BIT1 Nat.zero))) _102119)
-theorem vector_def {A N' : Type _} [Nonempty A] [Nonempty N'] : (@vector A N' _ _) = (fun _102119 : List A => @lambda A N' _ _ (fun i : Nat => @EL A _ (Nat.sub i (NUMERAL (BIT1 Nat.zero))) _102119)) := by apply Eq.refl (@vector A N' _ _)
+noncomputable def vector {A N' : NonemptyType} : (List A) -> cart A N' := fun _102119 : List A => @lambda A N' (fun i : Nat => @EL A (Nat.sub i (NUMERAL (BIT1 Nat.zero))) _102119)
+theorem vector_def {A N' : NonemptyType} : (@vector A N') = (fun _102119 : List A => @lambda A N' (fun i : Nat => @EL A (Nat.sub i (NUMERAL (BIT1 Nat.zero))) _102119)) := by apply Eq.refl (@vector A N')
 
-noncomputable def PCROSS {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] :
+noncomputable def PCROSS {A M N' : NonemptyType} :
     Set (cart A M) -> Set (cart A N') -> Set (cart A (finite_sum M N')) :=
   fun (s : Set (cart A M)) (t : Set (cart A N')) => Set.image2 pastecart s t
-theorem PCROSS_def {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (@PCROSS A M N' _ _ _) = (fun _102146 : (cart A M) -> Prop => fun _102147 : (cart A N') -> Prop => @GSPEC (cart A (finite_sum M N')) _ (fun GEN_PVAR_363 : cart A (finite_sum M N') => ∃ x : cart A M, ∃ y : cart A N', @SETSPEC (cart A (finite_sum M N')) _ GEN_PVAR_363 ((@IN (cart A M) _ x _102146) ∧ (@IN (cart A N') _ y _102147)) (@pastecart A M N' _ _ _ x y))):= by
+theorem PCROSS_def {A M N' : NonemptyType} : (@PCROSS A M N') = (fun _102146 : (cart A M) -> Prop => fun _102147 : (cart A N') -> Prop => @GSPEC (cart A (finite_sum M N')) (fun GEN_PVAR_363 : cart A (finite_sum M N') => ∃ x : cart A M, ∃ y : cart A N', @SETSPEC (cart A (finite_sum M N')) GEN_PVAR_363 ((@IN (cart A M) x _102146) ∧ (@IN (cart A N') y _102147)) (@pastecart A M N' x y))):= by
   funext s t
   unfold PCROSS GSPEC SETSPEC setOf IN
   funext z
@@ -5394,18 +5451,17 @@ theorem PCROSS_def {A M N' : Type _} [Nonempty A] [Nonempty M] [Nonempty N'] : (
 open Classical in
 /-- Structural recursion behind `CASEWISE`: walk the clause list and fire the first clause
 whose pattern matches `x`; on an empty list the value is unspecified, as in HOL Light. -/
-noncomputable def CASEWISEaux {A B C D : Type _} [Nonempty A] [Nonempty B] [Nonempty C]
-    [Nonempty D] :
+noncomputable def CASEWISEaux {A B C D : NonemptyType} :
     List (prod (B -> C) (D -> B -> A)) -> D -> C -> A
-  | [], _, _ => Classical.epsilon (fun _ : A => True)
+  | [], _, _ => epp (fun _ : A => True)
   | h :: t, f, x =>
       if ∃ y : B, prod_fst h y = x
-      then prod_snd h f (Classical.epsilon (fun y : B => prod_fst h y = x))
+      then prod_snd h f (epp (fun y : B => prod_fst h y = x))
       else CASEWISEaux t f x
 
-noncomputable def CASEWISE {_138002 _138038 _138042 _138043 : Type _} [Nonempty _138002] [Nonempty _138038] [Nonempty _138042] [Nonempty _138043] : (List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002))) -> _138043 -> _138042 -> _138002 :=
+noncomputable def CASEWISE {_138002 _138038 _138042 _138043 : NonemptyType} : (List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002))) -> _138043 -> _138042 -> _138002 :=
   CASEWISEaux
-theorem CASEWISE_def {_138002 _138038 _138042 _138043 : Type _} [Nonempty _138002] [Nonempty _138038] [Nonempty _138042] [Nonempty _138043] : (@CASEWISE _138002 _138038 _138042 _138043 _ _ _ _) = (@Classical.epsilon ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002))) -> _138043 -> _138042 -> _138002) _ (fun CASEWISE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002))) -> _138043 -> _138042 -> _138002 => ∀ _102751 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ f : _138043, ∀ x : _138042, (CASEWISE' _102751 (@NIL (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002)) _) f x) = (@Classical.epsilon _138002 _ (fun y : _138002 => True))) ∧ (∀ h : prod (_138038 -> _138042) (_138043 -> _138038 -> _138002), ∀ t : List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002)), ∀ f : _138043, ∀ x : _138042, (CASEWISE' _102751 (@CONS (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002)) _ h t) f x) = (@COND _138002 _ (∃ y : _138038, (@prod_fst (_138038 -> _138042) (_138043 -> _138038 -> _138002) _ _ h y) = x) (@prod_snd (_138038 -> _138042) (_138043 -> _138038 -> _138002) _ _ h f (@Classical.epsilon _138038 _ (fun y : _138038 => (@prod_fst (_138038 -> _138042) (_138043 -> _138038 -> _138002) _ _ h y) = x))) (CASEWISE' _102751 t f x)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) _ _ (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) _ _ (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) _ _ (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat _ _ (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))))):= by
+theorem CASEWISE_def {_138002 _138038 _138042 _138043 : NonemptyType} : (@CASEWISE _138002 _138038 _138042 _138043) = (@epp ((prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002))) -> _138043 -> _138042 -> _138002) (fun CASEWISE' : (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))))) -> (List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002))) -> _138043 -> _138042 -> _138002 => ∀ _102751 : prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))), (∀ f : _138043, ∀ x : _138042, (CASEWISE' _102751 (@NIL (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002))) f x) = (@epp _138002 (fun y : _138002 => True))) ∧ (∀ h : prod (_138038 -> _138042) (_138043 -> _138038 -> _138002), ∀ t : List (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002)), ∀ f : _138043, ∀ x : _138042, (CASEWISE' _102751 (@CONS (prod (_138038 -> _138042) (_138043 -> _138038 -> _138002)) h t) f x) = (@COND _138002 (∃ y : _138038, (@prod_fst (_138038 -> _138042) (_138043 -> _138038 -> _138002) h y) = x) (@prod_snd (_138038 -> _138042) (_138043 -> _138038 -> _138002) h f (@epp _138038 (fun y : _138038 => (@prod_fst (_138038 -> _138042) (_138043 -> _138038 -> _138002) h y) = x))) (CASEWISE' _102751 t f x)))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat))))) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat (prod Nat Nat)))) (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat (prod Nat Nat))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat (prod Nat Nat)) (NUMERAL (BIT1 (BIT1 (BIT1 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat (prod Nat Nat) (NUMERAL (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT0 (BIT1 Nat.zero)))))))) (@prod_mk Nat Nat (NUMERAL (BIT1 (BIT1 (BIT0 (BIT0 (BIT1 (BIT0 (BIT1 Nat.zero)))))))) (NUMERAL (BIT1 (BIT0 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 Nat.zero)))))))))))))))):= by
   epsilon_elim
   · intro tag
     simp only [NIL, CONS, COND]
@@ -5417,13 +5473,13 @@ theorem CASEWISE_def {_138002 _138038 _138042 _138043 : Type _} [Nonempty _13800
     | nil => rw [(hg tag).1 f x] ; rfl
     | cons h t ih => rw [(hg tag).2 h t f x, ← ih] ; rfl
 
-noncomputable def admissible {_138333 _138336 _138340 _138341 _138346 : Type _} [Nonempty _138333] [Nonempty _138336] [Nonempty _138340] [Nonempty _138341] [Nonempty _138346] : (_138340 -> _138333 -> Prop) -> ((_138340 -> _138336) -> _138346 -> Prop) -> (_138346 -> _138333) -> ((_138340 -> _138336) -> _138346 -> _138341) -> Prop := fun _103818 : _138340 -> _138333 -> Prop => fun _103819 : (_138340 -> _138336) -> _138346 -> Prop => fun _103820 : _138346 -> _138333 => fun _103821 : (_138340 -> _138336) -> _138346 -> _138341 => ∀ f : _138340 -> _138336, ∀ g : _138340 -> _138336, ∀ a : _138346, ((_103819 f a) ∧ ((_103819 g a) ∧ (∀ z : _138340, (_103818 z (_103820 a)) -> (f z) = (g z)))) -> (_103821 f a) = (_103821 g a)
-theorem admissible_def {_138333 _138336 _138340 _138341 _138346 : Type _} [Nonempty _138333] [Nonempty _138336] [Nonempty _138340] [Nonempty _138341] [Nonempty _138346] : (@admissible _138333 _138336 _138340 _138341 _138346 _ _ _ _ _) = (fun _103818 : _138340 -> _138333 -> Prop => fun _103819 : (_138340 -> _138336) -> _138346 -> Prop => fun _103820 : _138346 -> _138333 => fun _103821 : (_138340 -> _138336) -> _138346 -> _138341 => ∀ f : _138340 -> _138336, ∀ g : _138340 -> _138336, ∀ a : _138346, ((_103819 f a) ∧ ((_103819 g a) ∧ (∀ z : _138340, (_103818 z (_103820 a)) -> (f z) = (g z)))) -> (_103821 f a) = (_103821 g a)) := by apply Eq.refl (@admissible _138333 _138336 _138340 _138341 _138346 _ _ _ _ _)
+noncomputable def admissible {_138333 _138336 _138340 _138341 _138346 : NonemptyType} : (_138340 -> _138333 -> Prop) -> ((_138340 -> _138336) -> _138346 -> Prop) -> (_138346 -> _138333) -> ((_138340 -> _138336) -> _138346 -> _138341) -> Prop := fun _103818 : _138340 -> _138333 -> Prop => fun _103819 : (_138340 -> _138336) -> _138346 -> Prop => fun _103820 : _138346 -> _138333 => fun _103821 : (_138340 -> _138336) -> _138346 -> _138341 => ∀ f : _138340 -> _138336, ∀ g : _138340 -> _138336, ∀ a : _138346, ((_103819 f a) ∧ ((_103819 g a) ∧ (∀ z : _138340, (_103818 z (_103820 a)) -> (f z) = (g z)))) -> (_103821 f a) = (_103821 g a)
+theorem admissible_def {_138333 _138336 _138340 _138341 _138346 : NonemptyType} : (@admissible _138333 _138336 _138340 _138341 _138346) = (fun _103818 : _138340 -> _138333 -> Prop => fun _103819 : (_138340 -> _138336) -> _138346 -> Prop => fun _103820 : _138346 -> _138333 => fun _103821 : (_138340 -> _138336) -> _138346 -> _138341 => ∀ f : _138340 -> _138336, ∀ g : _138340 -> _138336, ∀ a : _138346, ((_103819 f a) ∧ ((_103819 g a) ∧ (∀ z : _138340, (_103818 z (_103820 a)) -> (f z) = (g z)))) -> (_103821 f a) = (_103821 g a)) := by apply Eq.refl (@admissible _138333 _138336 _138340 _138341 _138346)
 
-noncomputable def tailadmissible {A B P : Type _} [Nonempty A] [Nonempty B] [Nonempty P] : (A -> A -> Prop) -> ((A -> B) -> P -> Prop) -> (P -> A) -> ((A -> B) -> P -> B) -> Prop := fun _103850 : A -> A -> Prop => fun _103851 : (A -> B) -> P -> Prop => fun _103852 : P -> A => fun _103853 : (A -> B) -> P -> B => ∃ P' : (A -> B) -> P -> Prop, ∃ G : (A -> B) -> P -> A, ∃ H : (A -> B) -> P -> B, (∀ f : A -> B, ∀ a : P, ∀ y : A, ((P' f a) ∧ (_103850 y (G f a))) -> _103850 y (_103852 a)) ∧ ((∀ f : A -> B, ∀ g : A -> B, ∀ a : P, (∀ z : A, (_103850 z (_103852 a)) -> (f z) = (g z)) -> ((P' f a) = (P' g a)) ∧ (((G f a) = (G g a)) ∧ ((H f a) = (H g a)))) ∧ (∀ f : A -> B, ∀ a : P, (_103851 f a) -> (_103853 f a) = (@COND B _ (P' f a) (f (G f a)) (H f a))))
-theorem tailadmissible_def {A B P : Type _} [Nonempty A] [Nonempty B] [Nonempty P] : (@tailadmissible A B P _ _ _) = (fun _103850 : A -> A -> Prop => fun _103851 : (A -> B) -> P -> Prop => fun _103852 : P -> A => fun _103853 : (A -> B) -> P -> B => ∃ P' : (A -> B) -> P -> Prop, ∃ G : (A -> B) -> P -> A, ∃ H : (A -> B) -> P -> B, (∀ f : A -> B, ∀ a : P, ∀ y : A, ((P' f a) ∧ (_103850 y (G f a))) -> _103850 y (_103852 a)) ∧ ((∀ f : A -> B, ∀ g : A -> B, ∀ a : P, (∀ z : A, (_103850 z (_103852 a)) -> (f z) = (g z)) -> ((P' f a) = (P' g a)) ∧ (((G f a) = (G g a)) ∧ ((H f a) = (H g a)))) ∧ (∀ f : A -> B, ∀ a : P, (_103851 f a) -> (_103853 f a) = (@COND B _ (P' f a) (f (G f a)) (H f a))))) := by apply Eq.refl (@tailadmissible A B P _ _ _)
+noncomputable def tailadmissible {A B P : NonemptyType} : (A -> A -> Prop) -> ((A -> B) -> P -> Prop) -> (P -> A) -> ((A -> B) -> P -> B) -> Prop := fun _103850 : A -> A -> Prop => fun _103851 : (A -> B) -> P -> Prop => fun _103852 : P -> A => fun _103853 : (A -> B) -> P -> B => ∃ P' : (A -> B) -> P -> Prop, ∃ G : (A -> B) -> P -> A, ∃ H : (A -> B) -> P -> B, (∀ f : A -> B, ∀ a : P, ∀ y : A, ((P' f a) ∧ (_103850 y (G f a))) -> _103850 y (_103852 a)) ∧ ((∀ f : A -> B, ∀ g : A -> B, ∀ a : P, (∀ z : A, (_103850 z (_103852 a)) -> (f z) = (g z)) -> ((P' f a) = (P' g a)) ∧ (((G f a) = (G g a)) ∧ ((H f a) = (H g a)))) ∧ (∀ f : A -> B, ∀ a : P, (_103851 f a) -> (_103853 f a) = (@COND B (P' f a) (f (G f a)) (H f a))))
+theorem tailadmissible_def {A B P : NonemptyType} : (@tailadmissible A B P) = (fun _103850 : A -> A -> Prop => fun _103851 : (A -> B) -> P -> Prop => fun _103852 : P -> A => fun _103853 : (A -> B) -> P -> B => ∃ P' : (A -> B) -> P -> Prop, ∃ G : (A -> B) -> P -> A, ∃ H : (A -> B) -> P -> B, (∀ f : A -> B, ∀ a : P, ∀ y : A, ((P' f a) ∧ (_103850 y (G f a))) -> _103850 y (_103852 a)) ∧ ((∀ f : A -> B, ∀ g : A -> B, ∀ a : P, (∀ z : A, (_103850 z (_103852 a)) -> (f z) = (g z)) -> ((P' f a) = (P' g a)) ∧ (((G f a) = (G g a)) ∧ ((H f a) = (H g a)))) ∧ (∀ f : A -> B, ∀ a : P, (_103851 f a) -> (_103853 f a) = (@COND B (P' f a) (f (G f a)) (H f a))))) := by apply Eq.refl (@tailadmissible A B P)
 
-noncomputable def superadmissible {_138490 _138492 _138498 : Type _} [Nonempty _138490] [Nonempty _138492] [Nonempty _138498] : (_138490 -> _138490 -> Prop) -> ((_138490 -> _138492) -> _138498 -> Prop) -> (_138498 -> _138490) -> ((_138490 -> _138492) -> _138498 -> _138492) -> Prop := fun _103882 : _138490 -> _138490 -> Prop => fun _103883 : (_138490 -> _138492) -> _138498 -> Prop => fun _103884 : _138498 -> _138490 => fun _103885 : (_138490 -> _138492) -> _138498 -> _138492 => (@admissible _138490 _138492 _138490 Prop _138498 _ _ _ _ _ _103882 (fun f : _138490 -> _138492 => fun a : _138498 => True) _103884 _103883) -> @tailadmissible _138490 _138492 _138498 _ _ _ _103882 _103883 _103884 _103885
-theorem superadmissible_def {_138490 _138492 _138498 : Type _} [Nonempty _138490] [Nonempty _138492] [Nonempty _138498] : (@superadmissible _138490 _138492 _138498 _ _ _) = (fun _103882 : _138490 -> _138490 -> Prop => fun _103883 : (_138490 -> _138492) -> _138498 -> Prop => fun _103884 : _138498 -> _138490 => fun _103885 : (_138490 -> _138492) -> _138498 -> _138492 => (@admissible _138490 _138492 _138490 Prop _138498 _ _ _ _ _ _103882 (fun f : _138490 -> _138492 => fun a : _138498 => True) _103884 _103883) -> @tailadmissible _138490 _138492 _138498 _ _ _ _103882 _103883 _103884 _103885) := by apply Eq.refl (@superadmissible _138490 _138492 _138498 _ _ _)
+noncomputable def superadmissible {_138490 _138492 _138498 : NonemptyType} : (_138490 -> _138490 -> Prop) -> ((_138490 -> _138492) -> _138498 -> Prop) -> (_138498 -> _138490) -> ((_138490 -> _138492) -> _138498 -> _138492) -> Prop := fun _103882 : _138490 -> _138490 -> Prop => fun _103883 : (_138490 -> _138492) -> _138498 -> Prop => fun _103884 : _138498 -> _138490 => fun _103885 : (_138490 -> _138492) -> _138498 -> _138492 => (@admissible _138490 _138492 _138490 Prop _138498 _103882 (fun f : _138490 -> _138492 => fun a : _138498 => True) _103884 _103883) -> @tailadmissible _138490 _138492 _138498 _103882 _103883 _103884 _103885
+theorem superadmissible_def {_138490 _138492 _138498 : NonemptyType} : (@superadmissible _138490 _138492 _138498) = (fun _103882 : _138490 -> _138490 -> Prop => fun _103883 : (_138490 -> _138492) -> _138498 -> Prop => fun _103884 : _138498 -> _138490 => fun _103885 : (_138490 -> _138492) -> _138498 -> _138492 => (@admissible _138490 _138492 _138490 Prop _138498 _103882 (fun f : _138490 -> _138492 => fun a : _138498 => True) _103884 _103883) -> @tailadmissible _138490 _138492 _138498 _103882 _103883 _103884 _103885) := by apply Eq.refl (@superadmissible _138490 _138492 _138498)
 
 end HOLLight.alignment

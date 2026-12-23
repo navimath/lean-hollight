@@ -150,6 +150,22 @@ def delabTyAsc : Delab := do
   let a ← withNaryArg 1 delab
   `(($a : $ty))
 
+open PrettyPrinter Delaborator SubExpr in
+/-- Print the `NonemptyType`, `⟨A, _⟩`, as `A`. -/
+@[delab app.Subtype.mk]
+def delabNonemptyType : Delab := do
+  let e ← getExpr
+  guard (e.getAppNumArgs == 4 && (e.getArg! 0).isSort)
+  withNaryArg 2 delab
+
+/-- The proof of `hol_<name>`: `thm` applied to `inst` and to the types of the statement. -/
+def printProof (thm : Name) (inst : Format) (types : List Name) : String :=
+  let types := types.map toString
+  if types.isEmpty then s!"@{thm} {inst}" else
+    let insts := String.join (types.map fun A => " [Nonempty " ++ A ++ "]")
+    "fun {" ++ " ".intercalate types ++ " : Type}" ++ insts ++
+      s!" =>\n  @{thm} {inst} {" ".intercalate types}"
+
 def create_file : CommandElabM Unit := do
   let counts ←  IO.mkRef (Array.replicate styles.length 0)
   let unchecked ←  IO.mkRef (#[] : Array Name)
@@ -159,14 +175,17 @@ def create_file : CommandElabM Unit := do
     sorted.toList.mapM fun (_, n) => do
       let info ← getConstInfo n
       let some pf := info.value? (allowOpaque := true) | throwError "{n} has no proof"
-      let inst ← ppExpr pf.appArg!
-      let .const thm _ := pf.getAppFn | throwError "{n} is not an application"
+      -- `fun {A ..} [Nonempty A] .. => thm inst ⟨A, _⟩ ..`
+      let body := pf.getLambdaBody
+      let .const thm _ := body.getAppFn | throwError "{n} is not an application"
+      let inst ← ppExpr (body.getArg! 0)
+      let types := info.type.getForallBinderNames.take (body.getAppNumArgs - 1)
       let setTy ← toTyAsc (← toSet info.type)
       let stmt ← match (← get_stmt? setTy info.type) with
         | some (s, i) => do counts.modify (·.modify i (· + 1))
                          pure s
         | none => do unchecked.modify (·.push n); pprint_with (readableOpts false) setTy
-      return s!"theorem {n.getString!} : {stmt} := @{thm} {inst}"
+      return s!"theorem {n.getString!} : {stmt} :=\n  {printProof thm inst types}"
   let perStyle := (styles.zip (← counts.get).toList).map fun (st, k) => s!"{st.name}: {k}"
   logInfo m!"{lines.length} theorems printed with style ({", ".intercalate perStyle})"
   unless (← unchecked.get).isEmpty do

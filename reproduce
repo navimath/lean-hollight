@@ -211,6 +211,10 @@ translate_proofs() {
     # the merge of the spec files by hol2dk removes their "open HOLTheory",
     # needed for the fields of the record
     sed -i -e '/^open HOLTheory$/d' -e "/^open $root_path\.${base}_terms$/a open HOLTheory" $root_path/${base}_spec.lean
+    # recent versions of lambdapi print "by exact" instead of "by apply", but
+    # "exact" elaborates the arguments of rules like MK_COMB against the
+    # expected type, which fails
+    find $root_path -maxdepth 1 -name '*.lean' -exec sed -i -e 's/ := by exact / := by apply /' {} +
     cd ..
 }
 
