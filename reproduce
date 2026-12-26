@@ -9,7 +9,7 @@ set -e -o pipefail # to exit as soon as there is an error
 hollight_version=3.1.0
 hollight_commit=Release-3.1.0
 hol2dk_commit=ca189be
-lambdapi_commit=1eb648a # > 4.0.0
+lambdapi_commit=d4d7c82 # > 4.0.0
 camlp5_version=8.03.06
 ocaml_version=5.3.0
 lean_version=4.31.0
