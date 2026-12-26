@@ -4,8 +4,8 @@ open Lean Elab Command Meta
 set_option linter.style.longLine false
 
 /--
-From the opam environment, the function collects al `hol_` prefixed theorems
-and returns an ordered array respect to their `thm_` counterparts.
+From the opam environment, the function collects all `hol_` prefixed theorems
+and returns an ordered array respective to their `thm_` counterparts.
 -/
 def get_oarray : CommandElabM (Array (ℕ × Name)) := do
   let env ← getEnv

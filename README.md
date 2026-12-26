@@ -5,7 +5,7 @@ This [Lean](https://lean-lang.org/) library contains an automatic translation of
 
 It covers the whole HOL-Light base library (`hol.ml`), including real numbers, integers, sets, cardinals, iterated operations and vectors, and is made of the following files of the directory `HOLLight`:
 
-- `alignment.lean`: Lean definitions of the HOL-Light types and functions and proofs of their correctness (those defined up to real numbers are in the namespace `HOLLight_to_Real.alignment`, the others in the namespace `HOLLight.alignment`),
+- `alignment.lean`: Lean definitions of the HOL-Light types and functions and proofs of their correctness.
 
 - `theorems.lean`: translation of the HOL-Light theorems on the aligned types and functions (it only imports `alignment.lean`).
 
