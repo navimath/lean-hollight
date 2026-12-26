@@ -13,14 +13,9 @@ again with the script `reproduce`, which writes them with their proofs in
 `tmp/lib-HOLLight/HOLLight/theorems_readable.lean`.
 -/
 
-set_option linter.unusedVariables false
-set_option linter.style.longLine false
-set_option linter.style.nameCheck false
-
-
 attribute [local instance 10000] Classical.propDecidable
 
-open HOLLight_to_Real.alignment HOLLight.alignment
+open HOLLight.real_type.alignment HOLLight.alignment
 
 def hol_imp (p q : Prop) : Prop := p -> q
 

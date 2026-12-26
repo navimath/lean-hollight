@@ -266,7 +266,7 @@ export_theorems() {
     start export theorems in readable Lean
     cd $lib
     # namespaces of the alignments the statements refer to
-    open="HOLLight_to_Real.alignment HOLLight.alignment"
+    open="HOLLight.real_type.alignment HOLLight.alignment"
     # the readable theorems hol_<name> with their proofs, with the alignments
     # printed relative to their namespaces
     sed -e "s/@MODULE@/$root_path.opam/" \

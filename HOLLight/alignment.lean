@@ -28,13 +28,6 @@ It the order of the HOL-Light definitions:
 - integers, sets (including finite sets and real-valued sets), and vectors over finite index types.
 -/
 
-set_option linter.style.longLine false
-set_option linter.unusedVariables false
-set_option linter.style.missingEnd false
-set_option relaxedAutoImplicit false
-set_option maxSynthPendingDepth 3
-set_option linter.style.nameCheck false
-
 namespace HOLLight.real_type.alignment
 
 noncomputable def el {α : Type*} [h : Nonempty α] : α := Nonempty.some h
@@ -92,7 +85,8 @@ theorem or_intro1 {p : Prop} (h : p) (q : Prop) : p ∨ q := Or.inl h
 
 theorem or_intro2 {q : Prop} (h : q) (p : Prop) : p ∨ q := Or.inr h
 
-theorem or_elim {p q : Prop} (h : p ∨ q) {r : Prop} (h1 : p -> r) (h2: q -> r) : r := Or.elim h h1 h2
+theorem or_elim {p q : Prop} (h : p ∨ q) {r : Prop} (h1 : p -> r) (h2: q -> r) : r :=
+Or.elim h h1 h2
 
 theorem ex_elim {a : Type*} {p : a -> Prop} (h1 : exists x, p x)
     {r : Prop} (h2 : forall x : a, (p x) -> r) : r := Exists.elim h1 h2

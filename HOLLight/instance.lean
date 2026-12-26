@@ -1,15 +1,12 @@
 import HOLLight.alignment
 import HOLLight.record
 
-open HOLLight_to_Real.alignment HOLLight.alignment
-
-set_option linter.style.longLine false
-set_option linter.unusedVariables false
+open HOLLight.real_type.alignment HOLLight.alignment
 
 open Classical in
 noncomputable instance HolTheoryInst : HOLTheory where
   hol_eq := Eq
-  epsilon := epp
+  epsilon := ε
   fun_ext := fun h => funext h
   prop_ext := fun h1 h2 => propext ⟨h1, h2⟩
   REFL := Eq.refl
@@ -80,7 +77,7 @@ noncomputable instance HolTheoryInst : HOLTheory where
   LET_def := LET_def
   LET_END := id
   LET_END_def := LET_END_def
-  GABS := epp
+  GABS := ε
   GABS_def := GABS_def
   GEQ := Eq
   GEQ_def := GEQ_def
@@ -164,7 +161,7 @@ noncomputable instance HolTheoryInst : HOLTheory where
   DIV_def := DIV_def
   MOD := (· % ·)
   MOD_def := MOD_def
-  minimal := fun P => epp (fun n : Nat => P n ∧ ∀ m : Nat, m < n → ¬ P m)
+  minimal := fun P => ε (fun n : Nat => P n ∧ ∀ m : Nat, m < n → ¬ P m)
   minimal_def := rfl
   WF := WellFounded
   WF_def := WF_def
@@ -478,9 +475,9 @@ noncomputable instance HolTheoryInst : HOLTheory where
   SURJ_def := SURJ_def
   BIJ := fun {A B} f (S : Set A) (U : Set B) => f '' S ⊆ U ∧ Set.BijOn f S U
   BIJ_def := BIJ_def
-  CHOICE := epp
+  CHOICE := ε
   CHOICE_def := CHOICE_def
-  REST := fun {A} (S : Set A) => S \ ({epp S} : Set A)
+  REST := fun {A} (S : Set A) => S \ ({ε S} : Set A)
   REST_def := REST_def
   FINREC := FINREC
   FINREC_def := FINREC_def
