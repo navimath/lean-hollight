@@ -50,9 +50,9 @@ instance TcoeNeT : CoeSort NonemptyType.{u} (Type u) := ⟨NonemptyType.type⟩
 
 instance (α : NonemptyType.{u}) : Nonempty α.type := α.property
 
-instance NeTcoeT {α : Type u} [h : Nonempty α] : CoeDep (Type u) α NonemptyType.{u} := ⟨⟨α, h⟩⟩
+instance {α : Type u} [h : Nonempty α] : CoeDep (Type u) α NonemptyType.{u} := ⟨⟨α, h⟩⟩
 
-scoped unif_hint NonemptyType_hint (β : NonemptyType.{u}) (α : Type u) [h : Nonempty α] where
+scoped unif_hint (β : NonemptyType.{u}) (α : Type u) [h : Nonempty α] where
   β ≟ ⟨α, h⟩ ⊢ NonemptyType.type β ≟ α
 
 /-- The choice operator of HOL-Light: `Classical.epsilon` on a `NonemptyType`. -/
@@ -865,7 +865,8 @@ syntax (name := holInd) "ind_align" (" using " term)? : tactic
 macro_rules
   | `(tactic| ind_align $[using $e]?) =>
     `(tactic|
-      (funext x
+      (try casesm* NonemptyType
+       funext x
        apply Eq.propIntro <;>
          first
            | (intro h P hP
@@ -4414,14 +4415,8 @@ theorem SING_def {A : NonemptyType} : (@SING A) = (fun _32565 : A -> Prop => ∃
 @[simp]
 noncomputable def FINITE {A : NonemptyType} : Set A -> Prop := Set.Finite
 theorem FINITE_def {A : NonemptyType} : (@FINITE A) = (fun a : A -> Prop => ∀ FINITE' : (A -> Prop) -> Prop, (∀ a' : A -> Prop, ((a' = (@EMPTY A)) ∨ (∃ x : A, ∃ s : A -> Prop, (a' = (@INSERT A x s)) ∧ (FINITE' s))) -> FINITE' a') -> FINITE' a) := by
-  funext S
-  refine propext ⟨fun h P hP => ?_, fun h => h _ ?_⟩
-  · induction S, h using Set.Finite.induction_on with
-    | empty => exact hP _ (Or.inl rfl)
-    | insert _ _ ih => exact hP _ (Or.inr ⟨_, _, rfl, ih⟩)
-  · rintro _ (rfl | ⟨x, s, rfl, hs⟩)
-    · exact Set.finite_empty
-    · exact Set.Finite.insert x hs
+  unfold FINITE
+  ind_align using Set.Finite.induction_on
 
 @[simp]
 noncomputable def INFINITE {A : NonemptyType} : Set A -> Prop := fun _32574 : A -> Prop => ¬ (@FINITE A _32574)
