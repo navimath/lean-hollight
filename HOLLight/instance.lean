@@ -1,5 +1,5 @@
 import HOLLight.alignment
-import HOLLight.record
+import HOLLight.hol_param
 
 open HOLLight.real_type.alignment HOLLight.alignment
 

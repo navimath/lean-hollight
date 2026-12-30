@@ -4,21 +4,30 @@ open Lean Elab Command Meta
 set_option linter.style.longLine false
 
 /--
-From the opam environment, the function collects all `hol_` prefixed theorems
-and returns an ordered array respective to their `thm_` counterparts.
+Collects all the theorems `hol_<name>` having a counterpart `thm_<name>` in the
+modules of the statements, whose namespaces extend `@NAMESPACE@`, and returns
+them with the module of their counterparts (there is one module for each
+HOL-Light file), in the order of their counterparts: by module and by line.
 -/
-def get_oarray : CommandElabM (Array (ℕ × Name)) := do
+def get_oarray : CommandElabM (Array (Name × Name)) := do
   let env ← getEnv
-  let ns := `@NAMESPACE@
+  let thm? : Name → Option Name
+    | .str p s =>
+      if (`@NAMESPACE@).isPrefixOf p && s.startsWith "hol_" then
+        let thm := p.str ("thm_" ++ (s.drop 4).toString)
+        if env.contains thm then some thm else none
+      else none
+    | _ => none
   let names := env.constants.map₁.fold (init := #[]) fun acc n _ =>
-    match n with
-    | .str p s => if p == ns && s.startsWith "hol_" then acc.push n else acc
-    | _ => acc
-  let line (n : Name) : CommandElabM Nat := do
-    let thm := ns.str ("thm_" ++ (n.getString!.drop 4).toString)
-    return (← findDeclarationRanges? thm).map (·.range.pos.line) |>.getD 0
-  let opair ← names.mapM fun n => return (← line n, n)
-  return opair.qsort (·.1 < ·.1)
+    match thm? n with
+    | some thm => acc.push (thm, n)
+    | none => acc
+  let keyed ← names.mapM fun (thm, n) => do
+    let mod := (env.getModuleIdxFor? thm).map (·.toNat) |>.getD 0
+    let line := (← findDeclarationRanges? thm).map (·.range.pos.line) |>.getD 0
+    return ((mod, line), n)
+  let sorted := keyed.qsort fun (a, _) (b, _) => a.1 < b.1 || (a.1 == b.1 && a.2 < b.2)
+  return sorted.map fun ((mod, _), n) => (env.header.moduleNames[mod]!, n)
 
 /--
 Recursively turns function types from `A → Prop` to `Set A`.
@@ -32,6 +41,17 @@ partial def toSet (e : Expr) : MetaM Expr := Meta.transform e (post := fun e => 
        if b.hasLooseBVars || !b.getForallBody.isProp then return .continue
        return .done (.forallE n d (← toSet b) bi)
     | _ => return .continue)
+
+/--
+Makes anonymous the leading instance arguments that are not used in the rest of
+the statement, so that they are printed as `[Nonempty A]`.
+-/
+def anonymizeInsts : Expr → MetaM Expr
+  | .forallE n d b .instImplicit => do
+    let n ← if b.hasLooseBVar 0 then pure n else mkFreshUserName n
+    return .forallE n d (← anonymizeInsts b) .instImplicit
+  | .forallE n d b bi => return .forallE n d (← anonymizeInsts b) bi
+  | e => return e
 
 /--
 Pretty prints an expression `e` using the list of options below.
@@ -166,13 +186,21 @@ def printProof (thm : Name) (inst : Format) (types : List Name) : String :=
     "fun {" ++ " ".intercalate types ++ " : Type}" ++ insts ++
       s!" =>\n  @{thm} {inst} {" ".intercalate types}"
 
-def create_file : CommandElabM Unit := do
+/--
+Writes the readable theorems with their proofs in one file per HOL-Light file:
+the theorems of the module `@NAMESPACE@.<file>` are written in the module
+`@OUT@.<file>`. The module `@OUT@` imports all of them.
+In the directory `aligned`, writes in the same way the modules
+`@NAMESPACE@.theorems.<file>` and `@NAMESPACE@.theorems` of the repository,
+where the theorems are axioms depending on the alignments only.
+-/
+def create_files : CommandElabM Unit := do
   let counts ←  IO.mkRef (Array.replicate styles.length 0)
   let unchecked ←  IO.mkRef (#[] : Array Name)
   let sorted ← get_oarray
   let lines ← liftTermElabM <| withoutModifyingEnv do
     addInstance ``Classical.propDecidable .local 10000
-    sorted.toList.mapM fun (_, n) => do
+    sorted.mapM fun (mod, n) => do
       let info ← getConstInfo n
       let some pf := info.value? (allowOpaque := true) | throwError "{n} has no proof"
       -- `fun {A ..} [Nonempty A] .. => thm inst ⟨A, _⟩ ..`
@@ -180,21 +208,66 @@ def create_file : CommandElabM Unit := do
       let .const thm _ := body.getAppFn | throwError "{n} is not an application"
       let inst ← ppExpr (body.getArg! 0)
       let types := info.type.getForallBinderNames.take (body.getAppNumArgs - 1)
-      let setTy ← toTyAsc (← toSet info.type)
+      let setTy ← anonymizeInsts (← toTyAsc (← toSet info.type))
       let stmt ← match (← get_stmt? setTy info.type) with
         | some (s, i) => do counts.modify (·.modify i (· + 1))
                          pure s
         | none => do unchecked.modify (·.push n); pprint_with (readableOpts false) setTy
-      return s!"theorem {n.getString!} : {stmt} :=\n  {printProof thm inst types}"
+      let ax := ["imp", "FORALL", "el"].foldl (init := stmt) fun s x =>
+        s.replace s!"HOLTheory.{x}" s!"hol_{x}"
+      return (mod, s!"theorem {n.getString!} : {stmt} :=\n  {printProof thm inst types}",
+        s!"axiom {n.getString!} :{ax}")
   let perStyle := (styles.zip (← counts.get).toList).map fun (st, k) => s!"{st.name}: {k}"
-  logInfo m!"{lines.length} theorems printed with style ({", ".intercalate perStyle})"
+  logInfo m!"{lines.size} theorems printed with style ({", ".intercalate perStyle})"
   unless (← unchecked.get).isEmpty do
     logWarning m!"statements that do not elaborate back: {← unchecked.get}"
-  let header := "import @MODULE@\n\nset_option linter.unusedVariables false\nset_option linter.style.longLine false\nset_option linter.style.nameCheck false
-                \n\nattribute [local instance 10000] Classical.propDecidable"
-  IO.FS.writeFile "@OUT@" (String.intercalate "\n\n" (header :: lines))
+  let header := "import @MODULE@
 
+set_option linter.unusedVariables false
+set_option linter.style.longLine false
+set_option linter.style.nameCheck false
+
+attribute [local instance 10000] Classical.propDecidable
+
+open @OPEN@"
+  let axHeader := "import @NAMESPACE@.HOLLight
+import @NAMESPACE@.alignment
+
+attribute [local instance 10000] Classical.propDecidable
+
+open @OPEN@"
+  let axDoc := "/-!
+# Theorems of the HOL-Light base library
+
+Statements of the theorems of the HOL-Light base library (`hol.ml`) on the
+aligned types and functions of `HOLLight.alignment`, automatically translated
+with hol2dk and lambdapi, with one file for each HOL-Light file.
+
+The theorems are stated as axioms so that these files are fast to import: the
+proofs extracted from HOL-Light are very big. They can be generated and checked
+again with the script `reproduce`, which writes them with their proofs in
+the directory `tmp/lib-hol/HOLLight/theorems_readable`.
+-/
+"
+  let write (dir : System.FilePath) (mod : Name) (content : String) : IO Unit := do
+    let file := modToFilePath dir mod "lean"
+    if let some d := file.parent then IO.FS.createDirAll d
+    IO.FS.writeFile file content
+  let mut imports := #[]
+  let mut axImports := #[]
+  for group in lines.toList.splitBy (·.1 == ·.1) do
+    let some (mod, _) := group.head? | continue
+    let out := mod.replacePrefix `@NAMESPACE@ `@OUT@
+    let axOut := mod.replacePrefix `@NAMESPACE@ `@NAMESPACE@.theorems
+    write "." out ("\n\n".intercalate (header :: group.map (·.2.1)) ++ "\n")
+    write "aligned" axOut ("\n\n".intercalate (axHeader :: group.map (·.2.2)) ++ "\n")
+    imports := imports.push s!"import {out}\n"
+    axImports := axImports.push s!"import {axOut}\n"
+  write "." `@OUT@ (String.join imports.toList)
+  write "aligned" `@NAMESPACE@.theorems (String.join axImports.toList ++ "\n" ++ axDoc)
+
+open @OPEN@ in
 set_option maxHeartbeats 0 in
 set_option format.width 100 in
 set_option pp.unicode.fun true in
-run_cmd do create_file
+run_cmd do create_files
